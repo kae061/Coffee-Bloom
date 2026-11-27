@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,7 +19,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BinaryBitmap
@@ -241,6 +239,7 @@ private fun readQr(bitmap: Bitmap): String? = runCatching {
 @Composable
 internal fun ClubScreen(store: BloomStore, customer: Customer, onBack: () -> Unit, onCard: () -> Unit, notice: (String) -> Unit) {
     var recipient by rememberSaveable { mutableStateOf("") }
+    var recipientError by rememberSaveable { mutableStateOf<String?>(null) }
     var code by rememberSaveable { mutableStateOf("") }
     var confirmation by rememberSaveable { mutableStateOf<String?>(null) }
     val data = store.data
@@ -271,14 +270,20 @@ internal fun ClubScreen(store: BloomStore, customer: Customer, onBack: () -> Uni
                 Panel {
                     SectionTitle("Подарить кофе")
                     Quiet("Чашка классического кофе для друга. Демо-код можно активировать в профиле получателя на этом устройстве.")
-                    OutlinedTextField(recipient, { recipient = it.take(32) }, Modifier.fillMaxWidth(),
-                        label = { Text("Телефон получателя") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true)
+                    PhoneField(
+                        value = recipient,
+                        onValueChange = {
+                            recipient = it
+                            recipientError = null
+                        },
+                        label = "Телефон получателя",
+                        error = recipientError
+                    )
                     PrimaryButton("Подарить · " + som(GIFT_PRICE), Modifier.fillMaxWidth(), recipient.isNotBlank()) {
                         val phone = normalizePhone(recipient)
                         when {
-                            phone == null -> notice("Проверьте номер получателя")
-                            phone == data.phone -> notice("Укажите номер друга")
+                            phone == null -> recipientError = "Проверьте номер получателя"
+                            phone == data.phone -> recipientError = "Укажите номер друга"
                             !customer.demoCard -> onCard()
                             else -> confirmation = phone
                         }

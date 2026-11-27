@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,12 +77,17 @@ private suspend fun loadPhoto(context: Context, name: String): ImageBitmap? = wi
 }
 
 @Composable
-internal fun Photo(name: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+internal fun Photo(name: String, modifier: Modifier = Modifier, placeholder: Color = Tint) {
     val context = LocalContext.current.applicationContext
-    Box(modifier.background(Tint)) {
+    Box(modifier) {
         key(name) {
             val bitmap by produceState(photos.get(name)) { value = loadPhoto(context, name) }
-            bitmap?.let { Image(it, contentDescription = null, Modifier.matchParentSize(), contentScale = contentScale) }
+            val image = bitmap
+            if (image == null) {
+                Spacer(Modifier.matchParentSize().background(placeholder))
+            } else {
+                Image(image, contentDescription = null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            }
         }
     }
 }
@@ -100,6 +107,25 @@ internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun Quiet(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, color = Muted, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+internal fun PhoneField(value: String, onValueChange: (String) -> Unit, label: String, error: String?) {
+    val formatted = normalizePhone(value)
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValueChange(it.take(32)) },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        placeholder = { Text("555 123 456") },
+        supportingText = {
+            Text(error ?: formatted ?: "Например, 555 123 456. Плюс добавится автоматически.")
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+        shape = RoundedCornerShape(16.dp),
+        singleLine = true,
+        isError = error != null
+    )
 }
 
 @Composable

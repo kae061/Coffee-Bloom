@@ -47,7 +47,7 @@ internal enum class Category(val title: String) {
 }
 
 internal data class Product(
-    val id: String, val name: String, val description: String,
+    val id: String, val name: String, val description: String, val details: String,
     val category: Category, val price: Int, val volume: Int = 0
 ) {
     val isDrink get() = volume > 0
@@ -55,14 +55,30 @@ internal data class Product(
 }
 
 internal val products = listOf(
-    Product("cappuccino", "Капучино", "Двойной эспрессо с воздушной молочной пеной", Category.Coffee, 220, 250),
-    Product("cortado", "Кортадо", "Эспрессо и тёплое молоко в равных пропорциях", Category.Coffee, 190, 120),
-    Product("tonic", "Эспрессо-тоник", "Тоник, апельсин, лёд и двойной эспрессо", Category.Cold, 260, 300),
-    Product("flat_white", "Флэт уайт", "Двойной эспрессо и молочная микропена", Category.Coffee, 240, 200),
-    Product("matcha", "Матча со льдом", "Японская матча с холодным молоком", Category.Cold, 280, 300),
-    Product("croissant", "Круассан", "Слоёное тесто на сливочном масле", Category.Dessert, 170),
-    Product("brownie", "Брауни", "Тёмный шоколад и морская соль", Category.Dessert, 210),
-    Product("lemon_cake", "Лимонный кекс", "Лимонная цедра и тонкая глазурь", Category.Dessert, 185)
+    Product("cappuccino", "Капучино", "Эспрессо и молочная пена",
+        "Двойной эспрессо с тёплым молоком и воздушной пеной. Молоко смягчает кофейную горчинку.",
+        Category.Coffee, 220, 250),
+    Product("cortado", "Кортадо", "Эспрессо и тёплое молоко",
+        "Эспрессо и тёплое молоко в равных пропорциях. Небольшая порция с выраженным кофейным вкусом.",
+        Category.Coffee, 190, 120),
+    Product("tonic", "Эспрессо-тоник", "Тоник, апельсин и лёд",
+        "Двойной эспрессо поверх тоника со льдом. Апельсин добавляет цитрусовую свежесть к лёгкой горчинке.",
+        Category.Cold, 260, 300),
+    Product("flat_white", "Флэт уайт", "Двойной эспрессо и молоко",
+        "Двойной эспрессо с тёплым молоком и тонким слоем микропены. Вкус кофе выражен сильнее, чем в нашем капучино.",
+        Category.Coffee, 240, 200),
+    Product("matcha", "Матча со льдом", "Японская матча и молоко",
+        "Японская матча с холодным молоком и льдом. У чая мягкий травянистый вкус, молоко добавляет сливочности.",
+        Category.Cold, 280, 300),
+    Product("croissant", "Круассан", "Слоёное тесто на масле",
+        "Классический круассан на сливочном масле. Хрустящая золотистая корочка и воздушные слои внутри.",
+        Category.Dessert, 170),
+    Product("brownie", "Брауни", "Тёмный шоколад и соль",
+        "Плотный брауни из тёмного шоколада с влажной серединкой. Щепотка морской соли подчёркивает вкус какао.",
+        Category.Dessert, 210),
+    Product("lemon_cake", "Лимонный кекс", "Цедра и тонкая глазурь",
+        "Мягкий кекс с лимонной цедрой и тонким слоем глазури. Сладкий вкус с лёгкой цитрусовой кислинкой.",
+        Category.Dessert, 185)
 )
 
 internal val productById = products.associateBy(Product::id)
@@ -172,13 +188,18 @@ internal fun Customer.quote(useCup: Boolean, usePoints: Boolean): Quote {
 
 internal fun normalizePhone(input: String): String? {
     val compact = input.trim().filterNot { it.isWhitespace() || it in "()-" }
-    val digits = compact.removePrefix("+")
+    val prefix = when {
+        compact.startsWith("+") -> "+"
+        compact.startsWith("00") -> "00"
+        else -> ""
+    }
+    val digits = compact.removePrefix(prefix)
     if (digits.any { it !in '0'..'9' }) return null
     return when {
-        compact.startsWith("+") && digits.length in 8..15 && digits.first() != '0' -> "+$digits"
-        digits.length == 12 && digits.startsWith("996") -> "+$digits"
-        digits.length == 10 && digits.startsWith("0") -> "+996" + digits.drop(1)
-        digits.length == 9 && !digits.startsWith("0") -> "+996$digits"
+        prefix.isNotEmpty() -> digits.takeIf { it.length in 8..15 && it.first() != '0' }?.let { "+$it" }
+        digits.length == 9 && digits.first() != '0' -> "+996$digits"
+        digits.length == 10 && digits.first() == '0' -> "+996" + digits.drop(1)
+        digits.length in 10..15 && digits.first() != '0' -> "+$digits"
         else -> null
     }
 }

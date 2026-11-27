@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class BloomApplication : Application() {
@@ -83,8 +84,12 @@ private fun SignedIn(store: BloomStore, phone: String, customer: Customer) {
     val tabsState = rememberSaveableStateHolder()
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var noticeJob by remember { mutableStateOf<Job?>(null) }
 
-    fun notice(text: String) { scope.launch { snack.showSnackbar(text) } }
+    fun notice(text: String) {
+        noticeJob?.cancel()
+        noticeJob = scope.launch { snack.showSnackbar(text) }
+    }
     fun goBack() {
         screen = when (screen) {
             Screen.Product -> {
@@ -107,11 +112,15 @@ private fun SignedIn(store: BloomStore, phone: String, customer: Customer) {
         screen = Screen.Tables
     }
 
+    val showNotices = screen != Screen.Cart
+    LaunchedEffect(showNotices) {
+        if (!showNotices) noticeJob?.cancel()
+    }
     BackHandler(screen != Screen.Menu) { goBack() }
     Scaffold(
         containerColor = Paper,
         contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(snack) },
+        snackbarHost = { if (showNotices) SnackbarHost(snack) },
         bottomBar = {
             if (tabs.any { it.screen == screen }) {
                 BloomNav(screen, customer.cart.sumOf(CartLine::quantity)) { screen = it }

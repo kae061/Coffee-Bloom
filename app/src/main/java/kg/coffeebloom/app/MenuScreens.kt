@@ -1,5 +1,8 @@
 package kg.coffeebloom.app
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,8 +12,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,10 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -36,7 +44,7 @@ internal fun SignIn(store: BloomStore) {
     PageList(Modifier.imePadding()) {
         item {
             Box(Modifier.fillMaxWidth().height(232.dp).clip(RoundedCornerShape(24.dp))) {
-                Photo("hero", Modifier.matchParentSize())
+                Photo("hero", Modifier.matchParentSize(), placeholder = Ink)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     listOf(Color.Transparent, Color(0xD92C2019)))))
                 Column(Modifier.align(Alignment.BottomStart).padding(24.dp)) {
@@ -50,11 +58,15 @@ internal fun SignIn(store: BloomStore) {
                 SectionTitle(if (pending == null) "Вход по номеру" else "Код подтверждения")
                 Quiet(if (pending == null) "Демо-режим · SMS не отправляется." else "Номер $pending · демо-код $DEMO_SMS")
                 if (pending == null) {
-                    OutlinedTextField(input, { input = it.take(32); error = null },
-                        Modifier.fillMaxWidth(), label = { Text("Номер телефона") },
-                        placeholder = { Text("+996 555 123 456") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        isError = error != null, singleLine = true)
+                    PhoneField(
+                        value = input,
+                        onValueChange = {
+                            input = it
+                            error = null
+                        },
+                        label = "Номер телефона",
+                        error = error
+                    )
                     PrimaryButton("Продолжить", Modifier.fillMaxWidth()) {
                         val phone = normalizePhone(input)
                         if (phone == null) error = "Проверьте номер телефона" else pending = phone
@@ -63,13 +75,13 @@ internal fun SignIn(store: BloomStore) {
                     OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6); error = null },
                         Modifier.fillMaxWidth(), label = { Text("Шесть цифр") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        isError = error != null, singleLine = true)
+                        supportingText = { error?.let { Text(it) } },
+                        shape = RoundedCornerShape(16.dp), isError = error != null, singleLine = true)
                     PrimaryButton("Войти", Modifier.fillMaxWidth(), code.length == 6) {
                         if (code == DEMO_SMS) pending?.let(store::signIn) else error = "Введите демо-код $DEMO_SMS"
                     }
                     TextButton({ pending = null; code = ""; error = null }) { Text("Изменить номер") }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }
     }
@@ -78,6 +90,14 @@ internal fun SignIn(store: BloomStore) {
 @Composable
 internal fun MenuScreen(table: Int?, onProduct: (Product) -> Unit, onTables: () -> Unit) {
     var category by rememberSaveable { mutableStateOf(Category.All) }
+    var introPlayed by rememberSaveable { mutableStateOf(false) }
+    val intro = remember { Animatable(if (introPlayed) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!introPlayed) {
+            introPlayed = true
+            intro.animateTo(1f, tween(durationMillis = 380, easing = LinearOutSlowInEasing))
+        }
+    }
     val rows = remember(category) {
         products.filter { category == Category.All || category == it.category }.chunked(2)
     }
@@ -98,15 +118,23 @@ internal fun MenuScreen(table: Int?, onProduct: (Product) -> Unit, onTables: () 
                     }
                     TextButton(onTables) { Text(table?.let { "Стол №$it" } ?: "Столики") }
                 }
-                Box(Modifier.fillMaxWidth().heightIn(min = 280.dp).clip(RoundedCornerShape(24.dp)).background(Ink)) {
-                    Photo("hero", Modifier.matchParentSize())
+                Box(Modifier.fillMaxWidth().heightIn(min = 280.dp).clip(RoundedCornerShape(24.dp))) {
+                    Photo("hero", Modifier.matchParentSize(), placeholder = Ink)
                     Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                         listOf(Color(0x102C2019), Color(0xE619110A)))))
                     Column(Modifier.align(Alignment.BottomStart).padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("ПРЕДЗАКАЗ В КОФЕЙНЕ", color = Paper, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                             letterSpacing = 1.8.sp)
-                        Heading("Кофе к вашему времени", color = Paper)
+                        Heading(
+                            "Кофе к вашему времени",
+                            Modifier.graphicsLayer {
+                                val progress = intro.value
+                                translationY = 8.dp.toPx() * (1f - progress)
+                                alpha = 0.85f + 0.15f * progress
+                            },
+                            color = Paper
+                        )
                         Text("Бишкек · ежедневно 08:00–20:00", color = Paper)
                         PrimaryButton("Выбрать напиток") { scope.launch { list.animateScrollToItem(1) } }
                     }
@@ -115,14 +143,27 @@ internal fun MenuScreen(table: Int?, onProduct: (Product) -> Unit, onTables: () 
         }
         item(key = "categories") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionTitle("Меню кофейни")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    SectionTitle("Меню кофейни")
+                    HorizontalDivider(Modifier.weight(1f), color = Line)
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Category.entries.forEach { option -> OptionChip(option.title, category == option) { category = option } }
                 }
             }
         }
-        items(rows, key = { it.first().id }) { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        items(rows, key = { row -> row.joinToString("/") { it.id } }) { row ->
+            Row(
+                Modifier.fillMaxWidth().animateItem(
+                    fadeInSpec = tween(durationMillis = 180),
+                    placementSpec = null,
+                    fadeOutSpec = null
+                ),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
                 row.forEach { product -> ProductCard(product, Modifier.weight(1f)) { onProduct(product) } }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -135,9 +176,24 @@ private fun ProductCard(product: Product, modifier: Modifier, onClick: () -> Uni
     Column(modifier.clip(RoundedCornerShape(24.dp)).background(CardPaper)
         .clickable(role = Role.Button, onClick = onClick).padding(8.dp)) {
         Photo(product.id, Modifier.fillMaxWidth().aspectRatio(1.16f).clip(RoundedCornerShape(16.dp)))
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(product.name, color = Ink, fontFamily = DisplayFont, fontSize = 19.sp, lineHeight = 22.sp)
-            Text(som(product.price), color = Clay, fontWeight = FontWeight.Bold)
+            Text(
+                product.description,
+                color = Muted, style = MaterialTheme.typography.bodySmall,
+                minLines = 2, maxLines = 3, overflow = TextOverflow.Ellipsis
+            )
+            HorizontalDivider(color = Line)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(som(product.price), Modifier.weight(1f), color = Clay, fontWeight = FontWeight.Bold)
+                Box(Modifier.size(32.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(16.dp), tint = Clay)
+                }
+            }
         }
     }
 }
@@ -155,17 +211,32 @@ internal fun ProductScreen(product: Product, onBack: () -> Unit, onAdd: (CartLin
         PageHeader("Меню", onBack)
         PageList(Modifier.weight(1f)) {
             item {
-                Photo(product.id, Modifier.fillMaxWidth().height(224.dp).clip(RoundedCornerShape(24.dp)))
+                Box(Modifier.fillMaxWidth().heightIn(min = 248.dp).clip(RoundedCornerShape(24.dp))) {
+                    Photo(product.id, Modifier.matchParentSize(), placeholder = Ink)
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                        0.2f to Color.Transparent,
+                        0.62f to Ink.copy(alpha = 0.65f),
+                        1f to Ink.copy(alpha = 0.96f)
+                    )))
+                    Column(
+                        Modifier.align(Alignment.BottomStart).padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(product.category.title, color = Paper, fontWeight = FontWeight.SemiBold)
+                        Heading(product.name, color = Paper)
+                    }
+                }
             }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Heading(product.name)
-                    Quiet(product.description)
+                Panel {
+                    SectionTitle(if (product.isDrink) "О напитке" else "О десерте")
+                    Text(product.details, color = Ink, style = MaterialTheme.typography.bodyLarge)
                 }
             }
             if (product.isDrink) {
                 item {
                     Panel {
+                        SectionTitle("Настройте напиток")
                         Text("Объём", fontWeight = FontWeight.SemiBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OptionChip(product.volume.toString() + " мл", !large) { large = false }
