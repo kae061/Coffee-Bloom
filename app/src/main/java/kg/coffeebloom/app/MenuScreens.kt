@@ -1,16 +1,23 @@
 package kg.coffeebloom.app
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,25 +97,20 @@ internal fun SignIn(store: BloomStore) {
 @Composable
 internal fun MenuScreen(table: Int?, onProduct: (Product) -> Unit, onTables: () -> Unit) {
     var category by rememberSaveable { mutableStateOf(Category.All) }
-    var introPlayed by rememberSaveable { mutableStateOf(false) }
-    val intro = remember { Animatable(if (introPlayed) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (!introPlayed) {
-            introPlayed = true
-            intro.animateTo(1f, tween(durationMillis = 380, easing = LinearOutSlowInEasing))
-        }
+    val intro by rememberEntrance(420)
+    val visibleProducts = remember(category) {
+        if (category == Category.All) products else products.filter { it.category == category }
     }
-    val rows = remember(category) {
-        products.filter { category == Category.All || category == it.category }.chunked(2)
-    }
-    val list = rememberLazyListState()
+    val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    LazyColumn(
-        state = list, modifier = Modifier.fillMaxWidth(),
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        state = grid, modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "hero") {
+        item(key = "hero", span = { GridItemSpan(maxLineSpan) }, contentType = "hero") {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
@@ -124,24 +126,20 @@ internal fun MenuScreen(table: Int?, onProduct: (Product) -> Unit, onTables: () 
                         listOf(Color(0x102C2019), Color(0xE619110A)))))
                     Column(Modifier.align(Alignment.BottomStart).padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("ПРЕДЗАКАЗ В КОФЕЙНЕ", color = Paper, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.8.sp)
-                        Heading(
-                            "Кофе к вашему времени",
-                            Modifier.graphicsLayer {
-                                val progress = intro.value
-                                translationY = 8.dp.toPx() * (1f - progress)
-                                alpha = 0.85f + 0.15f * progress
-                            },
-                            color = Paper
-                        )
-                        Text("Бишкек · ежедневно 08:00–20:00", color = Paper)
-                        PrimaryButton("Выбрать напиток") { scope.launch { list.animateScrollToItem(1) } }
+                        Column(Modifier.reveal { intro }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("ПРЕДЗАКАЗ В КОФЕЙНЕ", color = Paper, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.8.sp)
+                            Heading("Кофе к вашему времени", color = Paper)
+                        }
+                        Column(Modifier.reveal(startAt = 0.24f) { intro }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Бишкек · ежедневно 08:00–20:00", color = Paper)
+                            PrimaryButton("Выбрать напиток") { scope.launch { grid.animateScrollToItem(1) } }
+                        }
                     }
                 }
             }
         }
-        item(key = "categories") {
+        item(key = "categories", span = { GridItemSpan(maxLineSpan) }, contentType = "categories") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -155,26 +153,55 @@ internal fun MenuScreen(table: Int?, onProduct: (Product) -> Unit, onTables: () 
                 }
             }
         }
-        items(rows, key = { row -> row.joinToString("/") { it.id } }) { row ->
-            Row(
-                Modifier.fillMaxWidth().animateItem(
-                    fadeInSpec = tween(durationMillis = 180),
-                    placementSpec = null,
+        items(visibleProducts, key = Product::id, contentType = { "product" }) { product ->
+            ProductCard(
+                product,
+                Modifier.animateItem(
+                    fadeInSpec = tween(durationMillis = 190, easing = LinearOutSlowInEasing),
+                    placementSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                     fadeOutSpec = null
-                ),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                row.forEach { product -> ProductCard(product, Modifier.weight(1f)) { onProduct(product) } }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
+                )
+            ) { onProduct(product) }
         }
     }
 }
 
 @Composable
+private fun rememberEntrance(durationMillis: Int): State<Float> {
+    var played by rememberSaveable { mutableStateOf(false) }
+    val progress = remember { Animatable(if (played) 1f else 0f) }
+    LaunchedEffect(progress) {
+        if (!played) {
+            played = true
+            progress.animateTo(1f, tween(durationMillis = durationMillis, easing = LinearOutSlowInEasing))
+        }
+    }
+    return progress.asState()
+}
+
+private fun Modifier.reveal(startAt: Float = 0f, progress: () -> Float): Modifier = graphicsLayer {
+    val fraction = ((progress() - startAt) / (1f - startAt)).coerceIn(0f, 1f)
+    translationY = 8.dp.toPx() * (1f - fraction)
+    alpha = 0.8f + 0.2f * fraction
+}
+
+@Composable
 private fun ProductCard(product: Product, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(24.dp)).background(CardPaper)
-        .clickable(role = Role.Button, onClick = onClick).padding(8.dp)) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = tween(durationMillis = if (pressed) 90 else 150),
+        label = "product press"
+    )
+    Column(modifier.fillMaxWidth()
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clip(RoundedCornerShape(24.dp)).background(CardPaper)
+        .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
+        .padding(8.dp)) {
         Photo(product.id, Modifier.fillMaxWidth().aspectRatio(1.16f).clip(RoundedCornerShape(16.dp)))
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(product.name, color = Ink, fontFamily = DisplayFont, fontSize = 19.sp, lineHeight = 22.sp)
@@ -206,6 +233,7 @@ internal fun ProductScreen(product: Product, onBack: () -> Unit, onAdd: (CartLin
     var syrup by rememberSaveable { mutableStateOf(Syrup.None) }
     var sugar by rememberSaveable { mutableIntStateOf(0) }
     var quantity by rememberSaveable { mutableIntStateOf(1) }
+    val intro by rememberEntrance(260)
     val selection = CartLine(product.id, DrinkOptions(large, milk, syrup, sugar), quantity)
     Column(Modifier.fillMaxSize()) {
         PageHeader("Меню", onBack)
@@ -219,7 +247,7 @@ internal fun ProductScreen(product: Product, onBack: () -> Unit, onAdd: (CartLin
                         1f to Ink.copy(alpha = 0.96f)
                     )))
                     Column(
-                        Modifier.align(Alignment.BottomStart).padding(24.dp),
+                        Modifier.align(Alignment.BottomStart).padding(24.dp).reveal { intro },
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(product.category.title, color = Paper, fontWeight = FontWeight.SemiBold)
@@ -228,7 +256,7 @@ internal fun ProductScreen(product: Product, onBack: () -> Unit, onAdd: (CartLin
                 }
             }
             item {
-                Panel {
+                Panel(Modifier.reveal(startAt = 0.16f) { intro }) {
                     SectionTitle(if (product.isDrink) "О напитке" else "О десерте")
                     Text(product.details, color = Ink, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -240,7 +268,7 @@ internal fun ProductScreen(product: Product, onBack: () -> Unit, onAdd: (CartLin
                         Text("Объём", fontWeight = FontWeight.SemiBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OptionChip(product.volume.toString() + " мл", !large) { large = false }
-                            OptionChip((product.volume + 100).toString() + " мл · +40 сом", large) { large = true }
+                            OptionChip(product.largeVolume.toString() + " мл · +40 сом", large) { large = true }
                         }
                         if (product.hasMilk) {
                             Text("Молоко", fontWeight = FontWeight.SemiBold)

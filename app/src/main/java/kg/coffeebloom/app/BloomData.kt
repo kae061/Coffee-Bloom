@@ -48,28 +48,28 @@ internal enum class Category(val title: String) {
 
 internal data class Product(
     val id: String, val name: String, val description: String, val details: String,
-    val category: Category, val price: Int, val volume: Int = 0
+    val category: Category, val price: Int, val volume: Int = 0,
+    val hasMilk: Boolean = false, val largeVolume: Int = volume + 100
 ) {
     val isDrink get() = volume > 0
-    val hasMilk get() = isDrink && id != "tonic"
 }
 
 internal val products = listOf(
     Product("cappuccino", "Капучино", "Эспрессо и молочная пена",
         "Двойной эспрессо с тёплым молоком и воздушной пеной. Молоко смягчает кофейную горчинку.",
-        Category.Coffee, 220, 250),
+        Category.Coffee, 220, 250, hasMilk = true),
     Product("cortado", "Кортадо", "Эспрессо и тёплое молоко",
         "Эспрессо и тёплое молоко в равных пропорциях. Небольшая порция с выраженным кофейным вкусом.",
-        Category.Coffee, 190, 120),
+        Category.Coffee, 190, 120, hasMilk = true),
     Product("tonic", "Эспрессо-тоник", "Тоник, апельсин и лёд",
         "Двойной эспрессо поверх тоника со льдом. Апельсин добавляет цитрусовую свежесть к лёгкой горчинке.",
         Category.Cold, 260, 300),
     Product("flat_white", "Флэт уайт", "Двойной эспрессо и молоко",
         "Двойной эспрессо с тёплым молоком и тонким слоем микропены. Вкус кофе выражен сильнее, чем в нашем капучино.",
-        Category.Coffee, 240, 200),
+        Category.Coffee, 240, 200, hasMilk = true),
     Product("matcha", "Матча со льдом", "Японская матча и молоко",
         "Японская матча с холодным молоком и льдом. У чая мягкий травянистый вкус, молоко добавляет сливочности.",
-        Category.Cold, 280, 300),
+        Category.Cold, 280, 300, hasMilk = true),
     Product("croissant", "Круассан", "Слоёное тесто на масле",
         "Классический круассан на сливочном масле. Хрустящая золотистая корочка и воздушные слои внутри.",
         Category.Dessert, 170),
@@ -78,7 +78,34 @@ internal val products = listOf(
         Category.Dessert, 210),
     Product("lemon_cake", "Лимонный кекс", "Цедра и тонкая глазурь",
         "Мягкий кекс с лимонной цедрой и тонким слоем глазури. Сладкий вкус с лёгкой цитрусовой кислинкой.",
-        Category.Dessert, 185)
+        Category.Dessert, 185),
+    Product("espresso", "Эспрессо", "Концентрированный кофе",
+        "Небольшая порция чёрного кофе с плотной крема и долгим послевкусием. Доступна двойная порция.",
+        Category.Coffee, 115, 30, largeVolume = 60),
+    Product("americano", "Американо", "Эспрессо и горячая вода",
+        "Эспрессо, разбавленный горячей водой. У американо мягче плотность, при этом кофейный вкус остаётся выраженным.",
+        Category.Coffee, 165, 200),
+    Product("latte", "Латте", "Эспрессо и тёплое молоко",
+        "Большая порция тёплого молока с эспрессо и тонким слоем пены. Мягкий сливочный вкус.",
+        Category.Coffee, 255, 300, hasMilk = true),
+    Product("filter_coffee", "Фильтр-кофе", "Чёрный кофе из фильтра",
+        "Горячая вода проходит через молотые зёрна и бумажный фильтр. Напиток получается лёгким, с чистым послевкусием.",
+        Category.Coffee, 205, 250),
+    Product("cold_brew", "Колд брю", "Кофе холодной заварки",
+        "Молотый кофе настаивается в холодной воде и подаётся со льдом. Мягкий вкус с лёгкой горчинкой.",
+        Category.Cold, 250, 300),
+    Product("iced_latte", "Айс-латте", "Эспрессо, молоко и лёд",
+        "Холодное молоко со льдом и порцией эспрессо. Перед первым глотком перемешайте слои.",
+        Category.Cold, 275, 300, hasMilk = true),
+    Product("carrot_cake", "Морковный торт", "Пряный бисквит и крем",
+        "Морковный бисквит с мягкими специями, кремом из сливочного сыра и грецкими орехами.",
+        Category.Dessert, 275),
+    Product("cinnamon_bun", "Булочка с корицей", "Корица и сахарная глазурь",
+        "Мягкая булочка с корицей между слоями теста и тонкой сахарной глазурью.",
+        Category.Dessert, 190),
+    Product("cheesecake", "Чизкейк", "Сливочный сыр и песочная основа",
+        "Запечённый чизкейк со сливочной начинкой на тонком песочном корже.",
+        Category.Dessert, 290)
 )
 
 internal val productById = products.associateBy(Product::id)
@@ -103,7 +130,7 @@ internal data class DrinkOptions(
 internal data class CartLine(val productId: String, val options: DrinkOptions = DrinkOptions(), val quantity: Int = 1) {
     val key get() = "$productId/" + options.large + "/" + options.milk.name + "/" + options.syrup.name + "/" + options.sugar
     val product get() = productById.getValue(productId)
-    val volume get() = product.volume + if (options.large) 100 else 0
+    val volume get() = if (options.large) product.largeVolume else product.volume
     val unitPrice get() = product.price + (if (options.large) 40 else 0) + options.milk.extra + options.syrup.extra
     val price get() = unitPrice * quantity
     val summary get() = if (product.isDrink) buildList {
