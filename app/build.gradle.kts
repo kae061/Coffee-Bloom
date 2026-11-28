@@ -49,4 +49,5 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("org.maplibre.gl:android-sdk:11.8.0")
 }

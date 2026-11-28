@@ -21,6 +21,8 @@ import java.util.Locale
 import java.util.UUID
 
 internal const val DEMO_SMS = "123456"
+internal const val DEMO_PHONE = "+996555123456"
+internal const val WELCOME_CUP_STEPS = 5
 internal const val CUP_PACK_PRICE = 850
 internal const val GIFT_PRICE = 260
 internal const val TABLE_PREFIX = "BLOOM-TABLE:"
@@ -149,11 +151,18 @@ internal fun List<CartLine>.withLine(line: CartLine): List<CartLine> {
     }
 }
 
+internal fun List<CartLine>.withQuantityChange(lineKey: String, delta: Int): List<CartLine> = mapNotNull { line ->
+    if (line.key != lineKey) line else {
+        val quantity = (line.quantity + delta).coerceIn(0, 99)
+        if (quantity == 0) null else line.copy(quantity = quantity)
+    }
+}
+
 @Serializable
 internal data class Order(
     val id: String, val lines: List<CartLine>, val total: Int, val readyAt: Long,
     val table: Int? = null, val completed: Boolean = false, val tip: Int = 0, val earnedPoints: Int = 0,
-    val payment: Payment = Payment.AtCafe, val demoReady: Boolean = false
+    val payment: Payment = Payment.AtCafe, val demoReady: Boolean = false, val comment: String = ""
 ) {
     val number get() = id.take(6).uppercase(Locale.ROOT)
     val qr get() = ORDER_PREFIX + id
@@ -168,7 +177,8 @@ internal enum class Payment(val title: String) {
 @Serializable
 internal data class Customer(
     val name: String = "", val cart: List<CartLine> = emptyList(), val table: Int? = null,
-    val demoCard: Boolean = false, val orders: List<Order> = emptyList(), val points: Int = 0, val cups: Int = 0
+    val demoCard: Boolean = false, val orders: List<Order> = emptyList(), val points: Int = 0, val cups: Int = 0,
+    val welcomeCupSteps: Int = 1
 )
 
 @Serializable
@@ -184,7 +194,8 @@ internal data class Gift(val id: String, val sender: String, val recipient: Stri
 @Serializable
 internal data class BloomData(
     val phone: String? = null, val customers: Map<String, Customer> = emptyMap(),
-    val bookings: List<Booking> = emptyList(), val gifts: List<Gift> = emptyList()
+    val bookings: List<Booking> = emptyList(), val gifts: List<Gift> = emptyList(),
+    val onboardingSeen: Boolean = false
 ) {
     val customer get() = phone?.let(customers::get)
 }
@@ -269,25 +280,24 @@ internal class BloomStore(context: Context) {
         update(data.copy(customers = data.customers + (phone to change(customer))))
     }
 
-    fun signIn(phone: String) {
-        update(data.copy(phone = phone, customers = data.customers + (phone to (data.customers[phone] ?: Customer()))))
+    fun signIn(phone: String, guestCart: List<CartLine>, table: Int?) {
+        val account = data.customers[phone] ?: Customer()
+        val customer = account.copy(cart = guestCart.fold(account.cart) { cart, line -> cart.withLine(line) },
+            table = table)
+        update(data.copy(phone = phone, customers = data.customers + (phone to customer)))
     }
 
     fun signOut() = update(data.copy(phone = null))
 
-    fun adjustCartQuantity(lineKey: String, delta: Int) {
-        editCustomer { customer ->
-            val updated = customer.cart.mapNotNull { line ->
-                if (line.key != lineKey) line else {
-                    val quantity = (line.quantity + delta).coerceIn(0, 99)
-                    if (quantity > 0) line.copy(quantity = quantity) else null
-                }
-            }
-            customer.copy(cart = updated)
-        }
+    fun finishOnboarding() {
+        if (!data.onboardingSeen) update(data.copy(onboardingSeen = true))
     }
 
-    fun placeOrder(pickup: Long?, payment: Payment, useCup: Boolean, usePoints: Boolean): Order? {
+    fun adjustCartQuantity(lineKey: String, delta: Int) {
+        editCustomer { it.copy(cart = it.cart.withQuantityChange(lineKey, delta)) }
+    }
+
+    fun placeOrder(pickup: Long?, payment: Payment, useCup: Boolean, usePoints: Boolean, comment: String): Order? {
         val customer = data.customer ?: return null
         if (customer.cart.isEmpty() || (payment == Payment.DemoCard && !customer.demoCard)) return null
         val now = System.currentTimeMillis()
@@ -297,7 +307,7 @@ internal class BloomStore(context: Context) {
         }
         val quote = customer.quote(useCup, usePoints)
         val order = Order(UUID.randomUUID().toString(), customer.cart, quote.total, readyAt,
-            customer.table, earnedPoints = quote.earned, payment = payment)
+            customer.table, earnedPoints = quote.earned, payment = payment, comment = comment.trim())
         editCustomer {
             it.copy(cart = emptyList(), orders = listOf(order) + it.orders,
                 points = it.points - quote.points, cups = it.cups - if (quote.cupDiscount > 0) 1 else 0)
@@ -309,7 +319,11 @@ internal class BloomStore(context: Context) {
         val order = data.customer?.orders?.firstOrNull { it.id == id } ?: return
         if (order.completed || !order.isReady(System.currentTimeMillis())) return
         editCustomer { customer ->
-            customer.copy(points = customer.points + order.earnedPoints,
+            val advances = customer.welcomeCupSteps < WELCOME_CUP_STEPS && order.total > 0 &&
+                order.lines.any { it.product.category == Category.Coffee }
+            val steps = customer.welcomeCupSteps + if (advances) 1 else 0
+            val welcomeCup = if (advances && steps == WELCOME_CUP_STEPS) 1 else 0
+            customer.copy(points = customer.points + order.earnedPoints, cups = customer.cups + welcomeCup, welcomeCupSteps = steps,
                 orders = customer.orders.map { if (it.id == id) it.copy(completed = true) else it })
         }
     }

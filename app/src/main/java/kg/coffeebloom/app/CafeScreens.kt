@@ -5,20 +5,38 @@ import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BinaryBitmap
@@ -29,36 +47,76 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal enum class ProfileSection(val title: String) {
+    Loyalty("Программа лояльности"), Promo("Промокод"), About("О нас"),
+    Documents("Правовые документы")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProfileScreen(
-    customer: Customer, phone: String, onName: (String) -> Unit,
-    onCard: () -> Unit, onTables: () -> Unit, onBloom: () -> Unit, onSignOut: () -> Unit
+    customer: Customer, phone: String?, onBack: () -> Unit, onSignIn: () -> Unit, onName: (String) -> Unit,
+    onCard: () -> Unit, onTables: () -> Unit, onInfo: (ProfileSection) -> Unit, onLocation: () -> Unit,
+    onOnboarding: () -> Unit, onOrders: () -> Unit, onSignOut: () -> Unit
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf(customer.name) }
+    var showLanguage by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        PageHeader("Профиль")
-        PageList {
-            item {
-                Heading(customer.name.ifBlank { "Гость Coffee Bloom" })
+        Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp)) {
+            Text("Профиль", Modifier.align(Alignment.Center), color = TextColor, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            IconButton(onBack, Modifier.align(Alignment.CenterEnd), colors = IconButtonDefaults.iconButtonColors(containerColor = PanelColor)) {
+                Icon(Icons.Filled.Close, "Закрыть профиль")
             }
-            item {
-                Panel {
-                    LabelValue("Телефон", phone)
-                    TextButton({ name = customer.name; editing = true }) { Text("Изменить имя") }
+        }
+        PageList {
+            item("account", "account") {
+                Box {
+                    Canvas(Modifier.matchParentSize().clip(RoundedCornerShape(24.dp)).background(RaisedColor)) {
+                        drawCircle(BannerYellow, 34.dp.toPx(), Offset(size.width, size.height * .16f))
+                        drawCircle(BannerYellow.copy(alpha = .75f), 21.dp.toPx(), Offset(0f, size.height * .74f))
+                    }
+                    Column(Modifier.fillMaxWidth().heightIn(min = 240.dp).padding(horizontal = 16.dp, vertical = 32.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (phone == null) "Войдите или зарегистрируйтесь" else customer.name.ifBlank { "Coffee Bloom" },
+                            color = TextColor, fontSize = 22.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        Text(phone ?: "Чтобы оформлять заказы и копить баллы", color = MutedText, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(24.dp))
+                        if (phone == null) PrimaryButton("Войти", Modifier.fillMaxWidth().height(56.dp), onClick = onSignIn)
+                        else PrimaryButton("Изменить имя", Modifier.fillMaxWidth().height(56.dp)) { name = customer.name; editing = true }
+                    }
                 }
             }
-            item {
-                ActionRow("Coffee Bloom Club", customer.points.toString() + " баллов · чашек: " + customer.cups, onBloom)
+            item("profile-actions", "links") {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(PanelColor).padding(horizontal = 16.dp)) {
+                    ProfileLink("Адрес кофейни", Icons.Filled.Place, onLocation)
+                    ProfileLink(ProfileSection.Loyalty.title, Icons.Filled.Favorite, { onInfo(ProfileSection.Loyalty) })
+                    ProfileLink(ProfileSection.Promo.title, Icons.Filled.Star, { onInfo(ProfileSection.Promo) })
+                    ProfileLink(ProfileSection.About.title, Icons.Filled.Info, { onInfo(ProfileSection.About) })
+                    ProfileLink(ProfileSection.Documents.title, Icons.AutoMirrored.Filled.List, { onInfo(ProfileSection.Documents) })
+                    ProfileLink("Язык приложения", Icons.Filled.Settings, { showLanguage = true })
+                    ProfileLink("Знакомство с Coffee Bloom", Icons.Filled.Star, onOnboarding, last = true)
+                }
             }
-            item {
-                ActionRow("Столики", "План зала, бронь и дозаказ", onTables)
+            if (phone != null) {
+                item("customer-actions", "links") {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(PanelColor).padding(horizontal = 16.dp)) {
+                        ProfileLink("Мои заказы", Icons.AutoMirrored.Filled.List, onOrders)
+                        ProfileLink("Столики", Icons.Filled.Place, onTables)
+                        ProfileLink(if (customer.demoCard) Payment.DemoCard.title else "Способ оплаты", Icons.Filled.Settings, onCard)
+                        ProfileLink("Выйти из профиля", Icons.Filled.Close, onSignOut, last = true)
+                    }
+                }
             }
-            item {
-                ActionRow("Оплата", if (customer.demoCard) Payment.DemoCard.title else "Добавить демо-карту", onCard)
-            }
-            item {
-                TextButton(onSignOut) { Text("Выйти из профиля") }
+        }
+    }
+    if (showLanguage) {
+        BloomBottomSheet(onDismiss = { showLanguage = false }) { close ->
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                Text("Выберите язык", Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp),
+                    color = TextColor, fontWeight = FontWeight.Bold)
+                ProfileLink("Русский", Icons.Filled.Settings, close, last = true)
             }
         }
     }
@@ -74,27 +132,166 @@ internal fun ProfileScreen(
 }
 
 @Composable
+private fun ProfileLink(label: String, icon: ImageVector, onClick: () -> Unit, last: Boolean = false) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(20.dp), tint = Accent)
+        Text(label, Modifier.weight(1f).padding(horizontal = 12.dp), color = TextColor, fontSize = 16.sp)
+        Text("›", Modifier.padding(end = 4.dp), color = MutedText, fontSize = 24.sp)
+    }
+    if (!last) HorizontalDivider(color = Line)
+}
+
+@Composable
+internal fun ProfileInfoScreen(
+    section: ProfileSection, signedIn: Boolean, onClose: () -> Unit, onClub: () -> Unit,
+    onSignIn: () -> Unit, redeem: (String) -> Boolean
+) {
+    var openQuestion by rememberSaveable { mutableIntStateOf(-1) }
+    var code by rememberSaveable { mutableStateOf("") }
+    var codeResult by rememberSaveable { mutableStateOf<String?>(null) }
+    Column(Modifier.bloomSheet().imePadding()) {
+        SheetHeader(section.title, onClose)
+        PageList(Modifier.weight(1f)) {
+            when (section) {
+                ProfileSection.Loyalty -> item("loyalty-faq", "faq") {
+                    val information = listOf(
+                        "Как начисляются баллы?" to "После получения заказа возвращаем 5% баллами. Один балл равен одному сому.",
+                        "Как списываются баллы при оплате заказа?" to "Включите списание при оформлении. Баллами можно оплатить до половины заказа.",
+                        "Как воспользоваться абонементом?" to "В клубе можно приобрести пять чашек. При оформлении примените одну чашку к классическому кофе.",
+                        "Как подарить кофе?" to "Выберите подарок в клубе и поделитесь кодом с получателем.",
+                        "Где ввести код на кофе?" to "Откройте «Промокод» в профиле или в корзине и введите подарочный код."
+                    )
+                    Column(Modifier.clip(RoundedCornerShape(24.dp)).background(PanelColor).padding(horizontal = 16.dp)) {
+                        information.forEachIndexed { index, (question, answer) ->
+                            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
+                                openQuestion = if (openQuestion == index) -1 else index
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                                Text(question, Modifier.weight(1f).padding(end = 8.dp), color = TextColor)
+                                Icon(if (openQuestion == index) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null,
+                                    tint = MutedText)
+                            }
+                            if (openQuestion == index) Quiet(answer, Modifier.padding(bottom = 12.dp))
+                            if (index < information.lastIndex) HorizontalDivider(color = Line)
+                        }
+                    }
+                }
+                ProfileSection.Promo -> item("promo", "form") {
+                    Panel {
+                        SectionTitle("Введите код")
+                        OutlinedTextField(code, { code = it.take(100); codeResult = null }, Modifier.fillMaxWidth(),
+                            label = { Text("Подарочный код") }, singleLine = true)
+                        codeResult?.let { Quiet(it) }
+                    }
+                }
+                ProfileSection.About -> item("about", "information") {
+                    Column {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Image(painterResource(R.drawable.bloom_icon), null, Modifier.size(80.dp).clip(RoundedCornerShape(20.dp)))
+                            Text("Coffee\nBloom", color = TextColor, textAlign = TextAlign.Center, fontFamily = DisplayFont,
+                                fontSize = 58.sp, lineHeight = 54.sp, modifier = Modifier.padding(top = 12.dp))
+                        }
+                        Panel {
+                            SectionTitle("Кофейня в Бишкеке")
+                            Quiet("Самовывоз и заказ к столику каждый день с 08:00 до 20:00.")
+                        }
+                    }
+                }
+                ProfileSection.Documents -> item("documents", "information") {
+                    Panel {
+                        SectionTitle("Демонстрационная версия")
+                        Quiet("Профиль и история заказов хранятся на устройстве. SMS не отправляются, деньги не списываются.")
+                    }
+                }
+            }
+        }
+        when (section) {
+            ProfileSection.Loyalty -> PrimaryButton("Открыть Coffee Bloom Club",
+                Modifier.fillMaxWidth().padding(12.dp).height(56.dp), onClick = onClub)
+            ProfileSection.Promo -> PrimaryButton("Активировать", Modifier.fillMaxWidth().padding(12.dp).height(56.dp), code.isNotBlank()) {
+                if (!signedIn) onSignIn() else if (redeem(code)) {
+                    code = ""
+                    codeResult = "Чашка добавлена на ваш счёт"
+                } else codeResult = "Код недоступен для этого профиля"
+            }
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+internal fun LocationScreen(table: Int?, onBack: () -> Unit, onPickup: () -> Unit, onTables: () -> Unit, onMap: () -> Unit) {
+    var pickup by rememberSaveable { mutableStateOf(true) }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            Canvas(Modifier.matchParentSize().background(RaisedColor)) {
+                val step = 32.dp.toPx()
+                val rows = (size.height / step).toInt()
+                val columns = (size.width / step).toInt()
+                repeat(rows + 1) { row -> drawLine(Line, Offset(0f, row * step), Offset(size.width, row * step)) }
+                repeat(columns + 1) { column -> drawLine(Line, Offset(column * step, 0f), Offset(column * step, size.height)) }
+                drawRect(PanelColor, Offset(size.width * .17f, size.height * .38f), Size(size.width * .66f, size.height * .26f))
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 58.dp, top = 12.dp)
+                .clip(CircleShape).background(PanelColor).padding(2.dp)) {
+                listOf("Доставка", "С собой").forEachIndexed { index, label ->
+                    val selected = pickup == (index == 1)
+                    Text(label, Modifier.weight(1f).clip(CircleShape).background(if (selected) Accent else PanelColor)
+                        .clickable(role = Role.Tab) { pickup = index == 1 }.padding(vertical = 10.dp),
+                        color = if (selected) BackgroundColor else TextColor, textAlign = TextAlign.Center)
+                }
+            }
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp)) {
+                IconButton(onBack) { Icon(Icons.Filled.Close, "Закрыть") }
+            }
+            if (pickup) {
+                Text("Карта кофеен", Modifier.align(Alignment.Center).clip(CircleShape).background(BackgroundColor)
+                    .clickable(role = Role.Button, onClick = onMap).padding(horizontal = 16.dp, vertical = 12.dp),
+                    color = TextColor, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(BackgroundColor)
+            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(32.dp, 4.dp).background(MutedText, CircleShape))
+            if (pickup) {
+                Text("Бишкек", Modifier.background(PanelColor, CircleShape).padding(horizontal = 14.dp, vertical = 10.dp), color = TextColor)
+                ActionRow("Coffee Bloom", "Бишкек · 08:00–20:00", onPickup)
+                ActionRow("К столику", table?.let { "Стол №$it" } ?: "План зала и QR", onTables)
+                PrimaryButton("Выбрать кофейню", Modifier.fillMaxWidth().height(56.dp), onClick = onPickup)
+            } else {
+                SectionTitle("Доставка")
+                Quiet("В Coffee Bloom доступны самовывоз и заказ к столику.")
+                PrimaryButton("Выбрать самовывоз", Modifier.fillMaxWidth().height(56.dp)) { pickup = true }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun TablesScreen(
     store: BloomStore, currentTable: Int?, onBack: () -> Unit, onScan: () -> Unit,
-    onClearTable: () -> Unit, notice: (String) -> Unit
+    onClearTable: () -> Unit, notice: (String) -> Unit, onSignIn: () -> Unit, signedIn: Boolean
 ) {
     var pickup by rememberSaveable { mutableStateOf<Long?>(null) }
     var selection by rememberSaveable { mutableStateOf<Int?>(null) }
     var sample by rememberSaveable { mutableStateOf(false) }
+    var bookingMode by rememberSaveable { mutableStateOf(false) }
     val now by rememberClock(30_000)
     val data = store.data
     val start = pickup ?: now
     val own = data.bookings.filter { it.owner == data.phone && it.endsAt > now }.sortedBy(Booking::startsAt)
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Кофейня", onBack)
-        PageList {
-            item { Heading("Столики") }
-            item {
+    Column(Modifier.bloomSheet()) {
+        SheetHeader("Столики", onBack)
+        Row(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OptionChip("Дозаказ", !bookingMode) { bookingMode = false }
+            OptionChip("Бронь", bookingMode) { bookingMode = true }
+        }
+        PageList(Modifier.weight(1f)) {
+            if (!bookingMode) item("table-order", "panel") {
                 Panel {
                     SectionTitle("Дозаказ к столику")
                     if (currentTable == null) {
                         Quiet("Отсканируйте QR на столике, чтобы отправить заказ к нему.")
-                        PrimaryButton("Сканировать QR", Modifier.fillMaxWidth(), onClick = onScan)
                     } else {
                         Quiet("Следующий заказ будет подан к столу №$currentTable.")
                         TextButton(onClearTable) { Text("Переключить на самовывоз") }
@@ -102,14 +299,14 @@ internal fun TablesScreen(
                     TextButton({ sample = true }) { Text("Пример QR для стола №1") }
                 }
             }
-            item {
+            if (bookingMode) item("table-time", "panel") {
                 Panel {
                     SectionTitle("Бронь на один час")
                     SlotPicker(pickup, { pickup = it }, step = 30, lead = 1, beforeClose = 60)
                     Quiet(if (pickup == null) "На плане показана доступность на ближайший час." else "Выберите столик на выбранный час.")
                 }
             }
-            item {
+            if (bookingMode) item("table-layout", "plan") {
                 Panel {
                     SectionTitle("План зала")
                     tables.chunked(2).forEach { row ->
@@ -120,26 +317,32 @@ internal fun TablesScreen(
                             }
                         }
                     }
-                    val table = selection
-                    val time = pickup
-                    PrimaryButton("Забронировать", Modifier.fillMaxWidth(),
-                        table != null && time != null && data.isTableFree(table, time)) {
-                        if (table != null && time != null) {
-                            if (store.book(table, time)) {
-                                selection = null
-                                notice("Столик забронирован")
-                            } else notice("Столик или время уже недоступны")
-                        }
-                    }
                 }
             }
-            if (own.isNotEmpty()) item { SectionTitle("Мои брони") }
-            items(own, key = { it.table.toString() + ":" + it.startsAt }) { booking ->
+            if (bookingMode && own.isNotEmpty()) item("bookings", "title") { SectionTitle("Мои брони") }
+            items(if (bookingMode) own else emptyList(), key = { it.table.toString() + ":" + it.startsAt },
+                contentType = { "booking" }) { booking ->
                 Panel {
                     LabelValue("Стол №" + booking.table, shopDateTime(booking.startsAt))
                     TextButton({ store.cancelBooking(booking); notice("Бронь отменена") }) { Text("Отменить бронь") }
                 }
             }
+        }
+        val action = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(56.dp)
+        if (bookingMode) {
+            val table = selection
+            val time = pickup
+            PrimaryButton("Забронировать", action, table != null && time != null && data.isTableFree(table, time)) {
+                if (table != null && time != null) {
+                    if (!signedIn) onSignIn()
+                    else if (store.book(table, time)) {
+                        selection = null
+                        notice("Столик забронирован")
+                    } else notice("Столик или время уже недоступны")
+                }
+            }
+        } else {
+            PrimaryButton(if (currentTable == null) "Сканировать QR" else "Сканировать другой столик", action, onClick = onScan)
         }
     }
     if (sample) {
@@ -160,11 +363,11 @@ internal fun TablesScreen(
 @Composable
 private fun TableTile(table: Table, free: Boolean, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val container = when {
-        selected && free -> Forest
-        free -> SoftGreen
-        else -> Tint
+        selected && free -> Accent
+        free -> RaisedColor
+        else -> BackgroundColor
     }
-    val foreground = if (selected && free) CardPaper else Ink
+    val foreground = if (selected && free) BackgroundColor else TextColor
     Column(
         modifier.clip(RoundedCornerShape(16.dp)).background(container)
             .clickable(enabled = free, role = Role.Button, onClick = onClick).padding(16.dp),
@@ -172,7 +375,11 @@ private fun TableTile(table: Table, free: Boolean, selected: Boolean, modifier: 
     ) {
         Text("№" + table.number, fontFamily = DisplayFont, fontSize = 24.sp, color = foreground)
         Text(table.area + " · " + table.seats, color = foreground)
-        Text(if (free) "Свободен" else "Занят", color = foreground, fontWeight = FontWeight.Medium)
+        Text(
+            if (free) "Свободен" else "Занят",
+            color = if (free && !selected) Accent else foreground,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 
@@ -201,9 +408,9 @@ internal fun TableScanScreen(onBack: () -> Unit, onTable: (Int) -> Unit) {
     }
     Column(Modifier.fillMaxSize()) {
         PageHeader("Столики", onBack)
-        PageList(Modifier.imePadding()) {
-            item { Heading("Заказать к столику") }
-            item {
+        PageList {
+            item("scan-title", "title") { Heading("Заказать к столику") }
+            item("scan-code", "form") {
                 Panel {
                     Quiet("Сфотографируйте QR-код на столе или введите его вручную.")
                     PrimaryButton(if (processing) "Распознаём QR…" else "Открыть камеру", Modifier.fillMaxWidth(), !processing) {
@@ -245,18 +452,18 @@ internal fun ClubScreen(store: BloomStore, customer: Customer, onBack: () -> Uni
     val data = store.data
     val sent = data.gifts.filter { it.sender == data.phone }
     val context = LocalContext.current
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Профиль", onBack)
+    Column(Modifier.bloomSheet().imePadding()) {
+        SheetHeader("Coffee Bloom Club", onBack)
         PageList(Modifier.imePadding()) {
-            item { Heading("Coffee Bloom Club") }
-            item {
+            item("club-balance", "panel") {
                 Panel {
                     SectionTitle("Баллы")
+                    WelcomeCupProgress(customer.welcomeCupSteps)
                     LabelValue("На вашем счёте", customer.points.toString(), emphasize = true)
                     Quiet("Возвращаем 5% баллами после получения. Один балл равен одному сому, оплатить можно до половины заказа.")
                 }
             }
-            item {
+            item("club-subscription", "panel") {
                 Panel {
                     SectionTitle("Абонемент на кофе")
                     LabelValue("Доступно чашек", customer.cups.toString(), emphasize = true)
@@ -266,7 +473,7 @@ internal fun ClubScreen(store: BloomStore, customer: Customer, onBack: () -> Uni
                     }
                 }
             }
-            item {
+            item("club-gift", "panel") {
                 Panel {
                     SectionTitle("Подарить кофе")
                     Quiet("Чашка классического кофе для друга. Демо-код можно активировать в профиле получателя на этом устройстве.")
@@ -290,7 +497,7 @@ internal fun ClubScreen(store: BloomStore, customer: Customer, onBack: () -> Uni
                     }
                 }
             }
-            items(sent, key = Gift::id) { gift ->
+            items(sent, key = Gift::id, contentType = { "gift" }) { gift ->
                 Panel {
                     LabelValue("Подарок " + gift.recipient, if (gift.used) "Активирован" else "Ждёт активации")
                     if (!gift.used) {
@@ -303,7 +510,7 @@ internal fun ClubScreen(store: BloomStore, customer: Customer, onBack: () -> Uni
                     }
                 }
             }
-            item {
+            item("club-redeem", "panel") {
                 Panel {
                     SectionTitle("Активировать подарок")
                     OutlinedTextField(code, { code = it.take(100) }, Modifier.fillMaxWidth(),

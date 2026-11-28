@@ -7,7 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
@@ -61,64 +65,110 @@ internal fun SlotPicker(
         }
         if (slots.isEmpty()) Quiet("На выбранный день свободного времени уже нет.")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(slots, key = { it }) { time -> OptionChip(shopTime(time), pickup == time) { onChange(time) } }
+            items(slots, key = { it }, contentType = { "slot" }) { time -> OptionChip(shopTime(time), pickup == time) { onChange(time) } }
         }
     }
 }
 
 @Composable
-internal fun CartScreen(customer: Customer, onMenu: () -> Unit, onAdjust: (String, Int) -> Unit, onCheckout: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Корзина")
-        if (customer.cart.isEmpty()) {
-            PageList {
-                item {
-                    Panel {
-                        Heading("Корзина пуста")
-                        Quiet(customer.table?.let { "Добавьте напиток или десерт для стола №$it." }
-                            ?: "Выберите напиток или десерт из меню.")
-                        PrimaryButton("Открыть меню", Modifier.fillMaxWidth(), onClick = onMenu)
-                    }
+internal fun CartScreen(
+    customer: Customer, comment: String, onComment: (String) -> Unit, onClose: () -> Unit, onMenu: () -> Unit,
+    onLocation: () -> Unit, onCode: () -> Unit, onClear: () -> Unit, onAdjust: (String, Int) -> Unit, onCheckout: () -> Unit
+) {
+    var removeKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val cart = customer.cart
+    val total = cart.sumOf(CartLine::price)
+    val count = cart.sumOf(CartLine::quantity)
+    val itemCount = "$count шт."
+    Column(Modifier.bloomSheet().imePadding()) {
+        SheetHeader("Корзина", onClose) {
+            if (cart.isNotEmpty()) {
+                IconButton({ removeKey = "" }, colors = IconButtonDefaults.iconButtonColors(containerColor = PanelColor)) {
+                    Icon(Icons.Filled.Delete, "Очистить корзину")
+                }
+            }
+        }
+        if (cart.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionTitle("Корзина пуста")
+                    Quiet("Выберите напиток или десерт из меню.")
+                    PrimaryButton("Открыть меню", Modifier.fillMaxWidth(), onClick = onMenu)
                 }
             }
         } else {
             PageList(Modifier.weight(1f)) {
-                item {
-                    Heading(customer.table?.let { "К столу №$it" } ?: "Ваш заказ")
+                item("cart-venue", "venue") {
+                    ActionRow(customer.table?.let { "К столику №$it" } ?: "С собой", "Coffee Bloom · Бишкек", onLocation)
                 }
-                items(customer.cart, key = CartLine::key) { line ->
+                item("cart-title", "heading") {
+                    Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Заказ", Modifier.weight(1f), color = TextColor, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Quiet(itemCount)
+                    }
+                }
+                items(cart, key = CartLine::key, contentType = { "cart-product" }) { line ->
                     Panel {
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Photo(line.productId, Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Photo(line.productId, Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)))
                             Column(Modifier.weight(1f)) {
-                                Text(line.product.name, fontWeight = FontWeight.Bold)
+                                Text(line.product.name, color = TextColor, fontSize = 16.sp)
                                 Quiet(line.summary)
+                                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(som(line.price), Modifier.weight(1f), color = TextColor, fontWeight = FontWeight.Bold)
+                                    Box(Modifier.background(RaisedColor, CircleShape)) {
+                                        Quantity(line.quantity, {
+                                            if (it == 0) removeKey = line.key else onAdjust(line.key, it - line.quantity)
+                                        }, removable = true)
+                                    }
+                                }
                             }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Quantity(line.quantity, { quantity -> onAdjust(line.key, quantity - line.quantity) }, removable = true)
-                            Text(som(line.price), color = Clay, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-            }
-            HorizontalDivider(color = Line)
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Quiet("Итого")
-                    Text(som(customer.cart.sumOf(CartLine::price)), fontWeight = FontWeight.Bold)
+                item("cart-comment", "field") {
+                    TextField(comment, { onComment(it.take(200)) }, Modifier.fillMaxWidth().heightIn(min = 104.dp),
+                        placeholder = { Text("Комментарий к заказу") }, shape = RoundedCornerShape(20.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = PanelColor, unfocusedContainerColor = PanelColor,
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
+                        ))
                 }
-                PrimaryButton("Оформить заказ", Modifier.weight(1f), onClick = onCheckout)
+                item("cart-total", "receipt") {
+                    FilledTonalButton(onCode, Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 14.dp).height(56.dp)) {
+                        Text("Ввести промокод")
+                    }
+                    LabelValue(itemCount, som(total))
+                    Spacer(Modifier.height(12.dp))
+                    LabelValue("Итого", som(total), emphasize = true)
+                }
             }
+            PrimaryButton("Оформить заказ — ${som(total)}", Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(56.dp),
+                onClick = onCheckout)
         }
+    }
+    removeKey?.let { key ->
+        val line = cart.firstOrNull { it.key == key }
+        AlertDialog(
+            onDismissRequest = { removeKey = null },
+            title = { Text(if (key.isEmpty()) "Очистить корзину?" else "Удалить товар?") },
+            text = { Text(line?.product?.name ?: "Все позиции будут удалены из корзины.") },
+            confirmButton = {
+                TextButton({
+                    if (key.isEmpty()) onClear()
+                    else if (line != null) onAdjust(line.key, -line.quantity)
+                    removeKey = null
+                }) { Text("Удалить") }
+            },
+            dismissButton = { TextButton({ removeKey = null }) { Text("Отмена") } }
+        )
     }
 }
 
 @Composable
 internal fun CheckoutScreen(
-    customer: Customer, onBack: () -> Unit, onLink: () -> Unit,
+    customer: Customer, onBack: () -> Unit, onLink: () -> Unit, onLocation: () -> Unit,
     onPlace: (Long?, Payment, Boolean, Boolean) -> Unit
 ) {
     var pickup by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -128,13 +178,13 @@ internal fun CheckoutScreen(
     val payment = if (customer.demoCard) selectedPayment else Payment.AtCafe
     val quote = customer.quote(cup, points)
     val eligible = customer.cups > 0 && customer.cart.any { it.product.category == Category.Coffee }
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Оформление", onBack)
+    Column(Modifier.bloomSheet()) {
+        SheetHeader("Оформление", onBack)
         PageList(Modifier.weight(1f)) {
-            item {
-                Heading(customer.table?.let { "Дозаказ к столу №$it" } ?: "Ко скольки приготовить?")
+            item("checkout-location", "venue") {
+                ActionRow(customer.table?.let { "К столику №$it" } ?: "С собой", "Coffee Bloom · Бишкек", onLocation)
             }
-            item {
+            item("checkout-time", "panel") {
                 Panel {
                     if (customer.table == null) {
                         SectionTitle("Время самовывоза")
@@ -146,7 +196,7 @@ internal fun CheckoutScreen(
                     }
                 }
             }
-            item {
+            item("checkout-payment", "panel") {
                 Panel {
                     SectionTitle("Способ оплаты")
                     PaymentRow(Payment.AtCafe, payment == Payment.AtCafe) { selectedPayment = it }
@@ -159,7 +209,7 @@ internal fun CheckoutScreen(
                 }
             }
             if (eligible || customer.points > 0) {
-                item {
+                item("checkout-bonuses", "panel") {
                     Panel {
                         SectionTitle("Бонусы и абонемент")
                         if (eligible) ToggleRow("Использовать чашку · доступно " + customer.cups, cup) { cup = it }
@@ -167,7 +217,7 @@ internal fun CheckoutScreen(
                     }
                 }
             }
-            item {
+            item("checkout-receipt", "panel") {
                 Panel {
                     LabelValue("Товары", som(quote.subtotal))
                     if (quote.cupDiscount > 0) LabelValue("По абонементу", "−" + som(quote.cupDiscount))
@@ -177,10 +227,10 @@ internal fun CheckoutScreen(
                 }
             }
         }
-        HorizontalDivider(color = Line)
         PrimaryButton(
-            if (payment == Payment.DemoCard && quote.total > 0) "Демо-оплата · " + som(quote.total) else "Подтвердить заказ",
-            Modifier.fillMaxWidth().padding(16.dp), customer.cart.isNotEmpty() && (pickup != null || customer.table != null)
+            if (payment == Payment.DemoCard && quote.total > 0) "Демо-оплата · " + som(quote.total) else "Подтвердить заказ · " + som(quote.total),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(56.dp),
+            customer.cart.isNotEmpty() && (pickup != null || customer.table != null)
         ) { onPlace(pickup, payment, cup, points) }
     }
 }
@@ -212,23 +262,27 @@ private fun Order.status(now: Long): String = when {
 }
 
 @Composable
-internal fun OrdersScreen(orders: List<Order>, onOrder: (Order) -> Unit, onMenu: () -> Unit) {
+internal fun OrdersScreen(orders: List<Order>, onOrder: (Order) -> Unit, onMenu: () -> Unit, onBack: () -> Unit) {
     val now by rememberClock(30_000)
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Заказы")
+    Column(Modifier.bloomSheet()) {
+        SheetHeader("Мои заказы", onBack)
         PageList {
-            item { Heading("Мои заказы") }
             if (orders.isEmpty()) {
-                item {
+                item("empty-orders", "panel") {
                     Panel {
                         Quiet("Здесь появятся предзаказы, статусы и история.")
                         PrimaryButton("Выбрать из меню", Modifier.fillMaxWidth(), onClick = onMenu)
                     }
                 }
             }
-            items(orders, key = Order::id) { order ->
-                ActionRow("#" + order.number + " · " + order.status(now),
-                    shopDateTime(order.readyAt) + " · " + som(order.total)) { onOrder(order) }
+            items(orders, key = Order::id, contentType = { "order-card" }) { order ->
+                Panel(Modifier.clickable { onOrder(order) }) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("#" + order.number, Modifier.weight(1f), color = TextColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        StatusBadge(order.status(now))
+                    }
+                    LabelValue(shopDateTime(order.readyAt), som(order.total))
+                }
             }
         }
     }
@@ -240,18 +294,28 @@ internal fun OrderScreen(
     hasCard: Boolean, onLinkCard: () -> Unit, onTip: (Int) -> Unit, onSimulateReady: () -> Unit
 ) {
     var tip by rememberSaveable { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Заказы", onBack)
-        PageList {
-            item { Heading("Заказ #" + order.number) }
-            item { OrderProgress(order, onComplete, onSimulateReady) }
-            item {
+    val now by rememberClock(if (order.completed || order.demoReady) 60_000 else 1_000)
+    val ready = order.isReady(now)
+    Column(Modifier.bloomSheet()) {
+        SheetHeader("Заказ #" + order.number, onBack)
+        PageList(Modifier.weight(1f)) {
+            item("order-status", "status") { OrderProgress(order, now, onSimulateReady) }
+            if (!order.completed && ready && order.table == null) {
+                item("pickup-qr", "qr") {
+                    Panel {
+                        SectionTitle("Покажи QR бариста")
+                        QrImage(order.qr, "QR-код выдачи заказа #" + order.number, Modifier.align(Alignment.CenterHorizontally))
+                    }
+                }
+            }
+            item("order-details", "panel") {
                 Panel {
                     SectionTitle("Состав заказа")
                     order.lines.forEach { line ->
                         LabelValue(line.product.name + " ×" + line.quantity, som(line.price))
                         Quiet(line.summary)
                     }
+                    if (order.comment.isNotEmpty()) Quiet("Комментарий: " + order.comment)
                     HorizontalDivider(color = Line)
                     LabelValue(if (order.payment == Payment.DemoCard && order.total > 0) "Демо-оплата" else "Итого",
                         som(order.total), emphasize = true)
@@ -259,7 +323,7 @@ internal fun OrderScreen(
                 }
             }
             if (order.completed) {
-                item {
+                item("order-tip", "panel") {
                     Panel {
                         if (order.tip > 0) {
                             LabelValue("Демо-чаевые бариста", som(order.tip))
@@ -279,18 +343,35 @@ internal fun OrderScreen(
                     }
                 }
             }
-            item { PrimaryButton("Повторить заказ", Modifier.fillMaxWidth(), onClick = onRepeat) }
+        }
+        if (order.completed || ready) {
+            PrimaryButton(if (order.completed) "Повторить заказ" else "Отметить получение в демо",
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(56.dp),
+                onClick = if (order.completed) onRepeat else onComplete)
         }
     }
 }
 
 @Composable
-private fun OrderProgress(order: Order, onComplete: () -> Unit, onSimulateReady: () -> Unit) {
-    val now by rememberClock(if (order.completed || order.demoReady) 60_000 else 1_000)
+private fun OrderProgress(order: Order, now: Long, onSimulateReady: () -> Unit) {
     val ready = order.isReady(now)
     val seconds = ((order.readyAt - now + 999) / 1000).coerceAtLeast(0)
     Panel {
-        SectionTitle(order.status(now))
+        StatusBadge(order.status(now))
+        Heading(if (order.completed) "Заказ получен" else if (ready) "Заказ готов" else "Готовим к ${shopTime(order.readyAt)}")
+        val stage = when {
+            order.completed || ready -> 2
+            order.status(now) == "Готовится" -> 1
+            else -> 0
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Принят", "Готовится", "Готов").forEachIndexed { index, label ->
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(if (index <= stage) Accent else Line, CircleShape))
+                    Quiet(label)
+                }
+            }
+        }
         LabelValue(order.table?.let { "Стол №$it" } ?: "Самовывоз", shopDateTime(order.readyAt))
         if (!order.completed && !ready) {
             Quiet("До готовности")
@@ -298,16 +379,14 @@ private fun OrderProgress(order: Order, onComplete: () -> Unit, onSimulateReady:
             Heading(if (seconds >= 3600) (seconds / 3600).toString() + ":" + time else time)
             TextButton(onSimulateReady) { Text("Смоделировать готовность") }
         }
-        if (!order.completed && ready) {
-            if (order.table == null) {
-                Quiet("Покажите код бариста при получении.")
-                QrImage(order.qr, "QR-код выдачи заказа #" + order.number, Modifier.align(Alignment.CenterHorizontally))
-            } else {
-                Quiet("Заказ готов к подаче.")
-            }
-            PrimaryButton("Отметить получение в демо", Modifier.fillMaxWidth(), onClick = onComplete)
-        }
+        if (!order.completed && ready && order.table != null) Quiet("Заказ готов к подаче.")
     }
+}
+
+@Composable
+private fun StatusBadge(label: String) {
+    Text(label, Modifier.background(RaisedColor, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
+        color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
