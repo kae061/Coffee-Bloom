@@ -1,0 +1,26 @@
+[project]
+name = "coffee-bloom-pilot"
+version = "0.1.0"
+description = "Local development and staging API for the Coffee Bloom pickup pilot"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "pydantic>=2.8,<3",
+    "python-multipart>=0.0.20,<1",
+    "qrcode>=8,<9",
+    "tzdata>=2024.1; platform_system == 'Windows'",
+    "uvicorn>=0.30,<1",
+]
+
+[project.optional-dependencies]
+providers = ["firebase-admin>=6,<8", "google-auth>=2,<3"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["app", "integrations", "payments", "social", "venues"]
+
+[tool.fastapi]
+entrypoint = "app:app"

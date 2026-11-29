@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Панель бариста · Coffee Bloom</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #19231d;
+      --panel: #222e28;
+      --raised: #27332f;
+      --text: #f8fcf7;
+      --muted: #bcd0c3;
+      --line: #41534a;
+      --accent: #8ccd6e;
+      --warning: #ffc84e;
+      --danger: #ebb0ab;
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; color: var(--text); background: var(--background); }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.2; }
+    h2 { font-size: 1.25rem; }
+    h3 { font-size: 1rem; }
+    [hidden] { display: none !important; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .frame { width: min(100%, 1280px); margin-inline: auto; padding: 24px; }
+    .bar { border-bottom: 1px solid var(--line); }
+    .bar .frame, .section-head, .order-head, .menu-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand { color: var(--accent); font-size: .875rem; font-weight: 650; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(288px, 352px); gap: 24px; }
+    .side { display: grid; align-content: start; gap: 24px; min-width: 0; }
+    .panel { min-width: 0; padding: 24px; border-radius: 24px; background: var(--panel); }
+    .login { max-width: 480px; }
+    form { display: grid; justify-items: start; gap: 8px; margin-top: 16px; }
+    label, .muted, time { color: var(--muted); }
+    input, button { min-height: 48px; border: 0; border-radius: 8px; font: inherit; }
+    input { width: 100%; min-width: 0; padding: 8px 16px; color: var(--text); background: var(--background); }
+    button { padding: 8px 16px; cursor: pointer; font-weight: 650; color: var(--text); background: var(--raised); }
+    button:hover:not([aria-disabled="true"]) { box-shadow: inset 0 0 0 1px var(--accent); }
+    button[aria-disabled="true"] { opacity: .6; cursor: wait; }
+    .primary { color: var(--background); background: var(--accent); }
+    .danger { color: var(--danger); }
+    .message { padding: 8px 16px; margin-bottom: 16px; border-radius: 8px; background: var(--raised); overflow-wrap: anywhere; }
+    .message:empty { padding: 0; margin: 0; }
+    .error { color: var(--danger); }
+    .status { color: var(--accent); }
+    .section-head { align-items: flex-start; }
+    .section-head > div { min-width: 0; }
+    .section-head p, .note { margin-top: 8px; font-size: .875rem; }
+    .orders, .menu-list { padding: 0; margin: 16px 0 0; list-style: none; }
+    .order, .menu-row { border-top: 1px solid var(--line); padding-block: 16px; overflow-wrap: anywhere; }
+    .order:last-child, .menu-row:last-child { padding-bottom: 0; }
+    .order-head, .menu-row { flex-wrap: wrap; }
+    .order-head { align-items: baseline; }
+    .order-head > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+    .order-time, .order-total { font-variant-numeric: tabular-nums; }
+    .badge { border-radius: 8px; padding: 4px 8px; color: var(--muted); background: var(--raised); font-size: .875rem; }
+    .badge[data-state="pending"] { color: var(--warning); }
+    .badge[data-state="ready"], .available { color: var(--accent); }
+    .order-lines { margin: 8px 0 0; padding-left: 24px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .menu-row { gap: 8px; }
+    .menu-row > div { flex: 1 1 104px; }
+    .menu-row p { font-size: .875rem; }
+    .empty { margin-top: 16px; }
+
+    @media (max-width: 800px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); }
+      .side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .frame, .panel { padding: 16px; }
+      .side { grid-template-columns: minmax(0, 1fr); }
+      .bar .frame { align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <div class="frame">
+      <div>
+        <p class="brand">Coffee Bloom</p>
+        <h1>Панель бариста</h1>
+      </div>
+      <button id="disconnect" type="button" hidden>Выйти</button>
+    </div>
+  </header>
+
+  <main class="frame">
+    <div id="error" class="message error" role="alert"></div>
+    <div id="feedback" class="message status" role="status"></div>
+
+    <section id="login" class="panel login" aria-labelledby="login-title">
+      <h2 id="login-title">Вход для сотрудников</h2>
+      <form id="login-form" autocomplete="off">
+        <label for="token">Токен доступа</label>
+        <input id="token" type="password" required spellcheck="false" autocapitalize="off">
+        <button class="primary" type="submit">Войти</button>
+      </form>
+    </section>
+
+    <div id="workspace" class="workspace" hidden>
+      <section class="panel" aria-labelledby="queue-title">
+        <div class="section-head">
+          <div>
+            <h2 id="queue-title" tabindex="-1">Очередь заказов</h2>
+            <p id="queue-updated" class="muted">Ещё не загружено</p>
+          </div>
+          <button id="reload" type="button">Обновить</button>
+        </div>
+        <p id="queue-empty" class="empty muted"></p>
+        <ul id="orders" class="orders" aria-label="Заказы"></ul>
+      </section>
+
+      <div class="side">
+        <section class="panel" aria-labelledby="pickup-title">
+          <h2 id="pickup-title">Выдача заказа</h2>
+          <form id="pickup-form" autocomplete="off">
+            <label for="pickup-code">Код выдачи</label>
+            <input id="pickup-code" type="text" required spellcheck="false" autocapitalize="off">
+            <button type="submit" class="primary">Выдать заказ</button>
+          </form>
+          <label id="pickup-image-label" for="pickup-image" hidden>Прочитать QR с фотографии</label>
+          <input id="pickup-image" type="file" accept="image/*" capture="environment" hidden>
+          <p><a href="/gift">Выпуск промоподарков</a> · <a href="/venue-data">Данные кофейни</a></p>
+        </section>
+
+        <section class="panel" aria-labelledby="menu-title">
+          <div class="section-head">
+            <div>
+              <h2 id="menu-title" tabindex="-1">Стоп-лист</h2>
+              <p id="menu-updated" class="muted">Ещё не загружено</p>
+            </div>
+          </div>
+          <p id="menu-empty" class="empty muted"></p>
+          <ul id="menu" class="menu-list" aria-label="Позиции меню"></ul>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    'use strict';
+
+    const login = document.getElementById('login');
+    const loginForm = document.getElementById('login-form');
+    const tokenInput = document.getElementById('token');
+    const disconnect = document.getElementById('disconnect');
+    const workspace = document.getElementById('workspace');
+    const reload = document.getElementById('reload');
+    const ordersList = document.getElementById('orders');
+    const menuList = document.getElementById('menu');
+    const pickupForm = document.getElementById('pickup-form');
+    const pickupCode = document.getElementById('pickup-code');
+    const pickupImage = document.getElementById('pickup-image');
+    const error = document.getElementById('error');
+    const feedback = document.getElementById('feedback');
+    const queueTitle = document.getElementById('queue-title');
+    const menuTitle = document.getElementById('menu-title');
+
+    const timeFormat = new Intl.DateTimeFormat('ru-KG', {
+      timeZone: 'Asia/Bishkek', hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+    const dateFormat = new Intl.DateTimeFormat('ru-KG', {
+      timeZone: 'Asia/Bishkek', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'
+    });
+    const moneyFormat = new Intl.NumberFormat('ru-KG', {
+      style: 'currency', currency: 'KGS', minimumFractionDigits: 0, maximumFractionDigits: 2
+    });
+
+    const statusLabels = new Map([
+      ['pending', 'Ожидает подтверждения'], ['accepted', 'Принят'],
+      ['preparing', 'Готовится'], ['ready', 'Готов'], ['issued', 'Выдан'],
+      ['rejected', 'Отклонён'], ['cancelled', 'Отменён'], ['expired', 'Истёк']
+    ]);
+    const orderActions = new Map([
+      ['pending', [['accepted', 'Принять'], ['rejected', 'Отклонить'], ['cancelled', 'Отменить']]],
+      ['accepted', [['preparing', 'Начать готовить'], ['cancelled', 'Отменить']]],
+      ['preparing', [['ready', 'Отметить готовность'], ['cancelled', 'Отменить']]],
+      ['ready', [['cancelled', 'Отменить']]]
+    ]);
+    const activeStatuses = new Set(['pending', 'accepted', 'preparing', 'ready']);
+
+    let token = '';
+    let working = false;
+
+    function element(tag, value, className) {
+      const node = document.createElement(tag);
+      if (value !== undefined) node.textContent = value;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function dateValue(value) {
+      if (typeof value === 'number') return new Date(value < 1e11 ? value * 1000 : value);
+      return new Date(typeof value === 'string' ? value : NaN);
+    }
+
+    function money(value) {
+      return Number.isSafeInteger(value) ? moneyFormat.format(value / 100) : 'Сумма недоступна';
+    }
+
+    function describeError(problem) {
+      return ({
+        400: 'Проверьте введённые данные.',
+        401: 'Токен доступа не принят. Войдите снова.',
+        403: 'У этого токена нет доступа к операции.',
+        404: 'Запись или код выдачи не найдены. Обновите данные.',
+        409: 'Действие конфликтует с текущим состоянием. Обновите данные и проверьте статус.',
+        410: 'Срок действия истёк.',
+        422: 'Проверьте введённые данные.',
+        429: 'Слишком много запросов. Подождите и повторите.',
+        timeout: 'Сервер долго не отвечает. Обновите данные перед повтором действия.',
+        network: 'Связь с сервером прервалась. Обновите данные перед повтором действия.',
+        response: 'Сервер вернул данные в неожиданном формате.'
+      })[problem.code] || 'Сервер не смог выполнить запрос. Обновите данные перед повтором действия.';
+    }
+
+    async function request(path, options = {}) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+
+      try {
+        const headers = new Headers({ Accept: 'application/json' });
+        if (path !== '/v1/menu') headers.set('Authorization', `Bearer ${token}`);
+        if (options.body) headers.set('Content-Type', 'application/json');
+        const response = await fetch(path, {
+          method: options.method || 'GET', headers, body: options.body,
+          credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal
+        });
+        if (!response.ok) throw { code: response.status };
+        if (!options.method) {
+          try { return await response.json(); }
+          catch { throw { code: controller.signal.aborted ? 'timeout' : 'response' }; }
+        }
+      } catch (problem) {
+        throw { code: problem.code || (controller.signal.aborted ? 'timeout' : 'network') };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function workingState(busy) {
+      working = busy;
+      document.querySelectorAll('button').forEach(control => {
+        if (busy) control.setAttribute('aria-disabled', 'true');
+        else control.removeAttribute('aria-disabled');
+      });
+      tokenInput.readOnly = busy;
+      pickupCode.readOnly = busy;
+      workspace.setAttribute('aria-busy', String(busy));
+    }
+
+    function setSession(connected) {
+      login.hidden = connected;
+      workspace.hidden = !connected;
+      disconnect.hidden = !connected;
+      if (!connected) {
+        token = '';
+        tokenInput.value = '';
+        pickupCode.value = '';
+        ordersList.replaceChildren();
+        menuList.replaceChildren();
+        for (const type of ['queue', 'menu']) {
+          document.getElementById(`${type}-updated`).textContent = 'Ещё не загружено';
+          document.getElementById(`${type}-empty`).textContent = '';
+        }
+      }
+    }
+
+    async function operate(task, failureMessage) {
+      if (working) return;
+      workingState(true);
+      error.textContent = '';
+      feedback.textContent = '';
+      try {
+        await task();
+      } catch (problem) {
+        if (problem.code === 401) {
+          setSession(false);
+          tokenInput.focus();
+        }
+        error.textContent = `${failureMessage} ${describeError(problem)}`;
+      } finally {
+        workingState(false);
+      }
+    }
+
+    function actionButton(text, label, className, action) {
+      const control = element('button', text, className);
+      control.type = 'button';
+      if (label) control.setAttribute('aria-label', label);
+      if (working) control.setAttribute('aria-disabled', 'true');
+      control.addEventListener('click', action);
+      return control;
+    }
+
+    function renderOrders(orders) {
+      const sorted = [...orders].sort((a, b) => (
+        Number(activeStatuses.has(b.status)) - Number(activeStatuses.has(a.status)) ||
+        (dateValue(a.pickup_at).getTime() || 0) - (dateValue(b.pickup_at).getTime() || 0)
+      ));
+      ordersList.replaceChildren(...sorted.map(order => {
+        const card = element('li', undefined, 'order');
+        card.dataset.orderId = order.id;
+        card.tabIndex = -1;
+        const shortId = String(order.id).slice(0, 8).toUpperCase();
+        const title = element('h3', `Заказ ${shortId}`);
+        const status = element('span', statusLabels.get(order.status) || order.status, 'badge');
+        status.dataset.state = order.status;
+        const at = dateValue(order.pickup_at);
+        const time = element('time', 'Время недоступно', 'order-time');
+        if (Number.isFinite(at.getTime())) {
+          time.dateTime = at.toISOString();
+          time.textContent = dateFormat.format(at);
+        }
+        const info = element('div');
+        info.append(title, status);
+        const header = element('div', undefined, 'order-head');
+        header.append(info, time);
+        card.append(header);
+        const lines = element('ul', undefined, 'order-lines');
+        for (const line of order.lines) {
+          const item = element('li', `${line.quantity} × ${line.name || line.product_id}`);
+          if (Array.isArray(line.modifiers) && line.modifiers.length > 0) {
+            item.append(element('p', line.modifiers.join(' · '), 'note muted'));
+          }
+          lines.append(item);
+        }
+        card.append(lines, element('p', money(order.total), 'order-total note'));
+        if (order.payment === 'gift') card.append(element('p', 'Подарок кофейни', 'note muted'));
+        if (order.payment === 'freedompay_test') {
+          card.append(element('p', ['paid', 'paid_after_cancel'].includes(order.payment_state)
+            ? 'Тестовая оплата подтверждена' : 'Тестовая оплата не подтверждена', 'note muted'));
+          if (order.refund_state === 'refunded') card.append(element('p', 'Тестовая оплата возвращена', 'note muted'));
+          else if (['cancelled', 'rejected'].includes(order.status) && ['paid', 'paid_after_cancel'].includes(order.payment_state)) {
+            card.append(actionButton('Тестовый возврат', 'Вернуть тестовый платёж заказа ' + shortId, '', () => {
+              if (!window.confirm('Запросить полный возврат тестового платежа?')) return;
+              operate(async () => {
+                const result = await request('/v1/staff/orders/' + encodeURIComponent(order.id) + '/refund-test', { method: 'POST' });
+                await refreshAfterChange('queue', result.state === 'refunded' ? 'Тестовый возврат подтверждён.' :
+                  'Результат тестового возврата нужно сверить с провайдером.');
+              }, 'Не удалось запросить возврат.');
+            }));
+          }
+        }
+        if (order.arrival_minutes != null) {
+          card.append(element('p', `Гость будет через ${order.arrival_minutes} мин`, 'note muted'));
+        }
+        if (order.comment) card.append(element('p', order.comment, 'note muted'));
+
+        const actions = orderActions.get(order.status);
+        if (actions) {
+          const group = element('div', undefined, 'actions');
+          for (const [next, label] of actions) {
+            if (next === 'accepted' && order.payment === 'freedompay_test' && order.payment_state !== 'paid') continue;
+            const destructive = next === 'cancelled' || next === 'rejected';
+            group.append(actionButton(label, `${label} · заказ ${shortId}`, destructive ? 'danger' : 'primary', () => {
+              if (working) return;
+              if (destructive && !window.confirm(`${label} заказ ${shortId}?`)) return;
+              updateOrder(order.id, next);
+            }));
+          }
+          card.append(group);
+        }
+        return card;
+      }));
+    }
+
+    function renderMenu(items) {
+      menuList.replaceChildren(...items.map(item => {
+        const row = element('li', undefined, 'menu-row');
+        const info = element('div');
+        info.append(
+          element('h3', item.name),
+          element('p', money(item.price), 'muted'),
+          element('p', item.available ? 'В продаже' : 'В стоп-листе', item.available ? 'available' : 'danger')
+        );
+        const label = item.available ? 'В стоп-лист' : 'Вернуть в меню';
+        const button = actionButton(label, `${label} · ${item.name}`, '', () => updateMenu(item));
+        button.dataset.itemId = item.id;
+        row.append(info, button);
+        return row;
+      }));
+    }
+
+    async function refresh(type) {
+      const queue = type === 'queue';
+      const payload = await request(queue ? '/v1/staff/orders' : '/v1/menu');
+      const data = payload?.[queue ? 'orders' : 'items'];
+      if (!Array.isArray(data) || data.some(item => typeof item?.id !== 'string' || (queue
+        ? typeof item.status !== 'string' || !Array.isArray(item.lines) || item.lines.some(line => !line)
+        : typeof item.name !== 'string' || typeof item.available !== 'boolean'))) {
+        throw { code: 'response' };
+      }
+      if (queue) renderOrders(data);
+      else renderMenu(data);
+      document.getElementById(`${type}-updated`).textContent = `Обновлено в ${timeFormat.format(new Date())} · Бишкек`;
+      document.getElementById(`${type}-empty`).textContent = data.length ? '' : queue ? 'Заказов пока нет.' : 'В меню пока нет позиций.';
+    }
+
+    async function refreshWorkspace() {
+      const [queue, menu] = await Promise.allSettled([refresh('queue'), refresh('menu')]);
+      if (queue.status === 'rejected') throw queue.reason;
+      if (menu.status === 'rejected') error.textContent = `Меню не обновилось. ${describeError(menu.reason)}`;
+    }
+
+    async function refreshAfterChange(type, message) {
+      feedback.textContent = message;
+      try {
+        await refresh(type);
+      } catch (problem) {
+        if (problem.code === 401) {
+          setSession(false);
+          tokenInput.focus();
+        }
+        error.textContent = `Данные на экране не обновились. ${describeError(problem)}`;
+      }
+    }
+
+    function updateOrder(id, next) {
+      operate(async () => {
+        await request(`/v1/staff/orders/${encodeURIComponent(id)}/transition`, {
+          method: 'POST', body: JSON.stringify({ status: next })
+        });
+        await refreshAfterChange('queue', `Статус заказа · ${statusLabels.get(next)}.`);
+        if (token) {
+          const card = [...ordersList.children].find(row => row.dataset.orderId === String(id));
+          (card || queueTitle).focus();
+        }
+      }, 'Статус заказа не удалось обновить.');
+    }
+
+    function updateMenu(item) {
+      operate(async () => {
+        await request(`/v1/staff/menu/${encodeURIComponent(item.id)}`, {
+          method: 'PATCH', body: JSON.stringify({ available: !item.available })
+        });
+        await refreshAfterChange('menu', item.available ? 'Позиция добавлена в стоп-лист.' : 'Позиция возвращена в меню.');
+        if (token) {
+          const control = [...menuList.querySelectorAll('button')].find(button => button.dataset.itemId === String(item.id));
+          (control || menuTitle).focus();
+        }
+      }, 'Доступность позиции не удалось обновить.');
+    }
+
+    loginForm.addEventListener('submit', event => {
+      event.preventDefault();
+      const candidate = tokenInput.value.trim();
+      if (working || !candidate) return;
+      tokenInput.value = '';
+      operate(async () => {
+        token = candidate;
+        try { await refreshWorkspace(); }
+        catch (problem) {
+          setSession(false);
+          tokenInput.focus();
+          throw problem;
+        }
+        setSession(true);
+        queueTitle.focus();
+      }, 'Войти не удалось.');
+    });
+
+    disconnect.addEventListener('click', () => {
+      if (working) return;
+      setSession(false);
+      error.textContent = '';
+      feedback.textContent = '';
+      tokenInput.focus();
+    });
+
+    reload.addEventListener('click', () => operate(async () => {
+      await refreshWorkspace();
+      if (!error.textContent) feedback.textContent = 'Очередь и меню обновлены.';
+    }, 'Не удалось обновить очередь.'));
+
+    pickupForm.addEventListener('submit', event => {
+      event.preventDefault();
+      const code = pickupCode.value.trim();
+      if (working || !code) return;
+      operate(async () => {
+        await request('/v1/staff/redeem', { method: 'POST', body: JSON.stringify({ code }) });
+        pickupCode.value = '';
+        await refreshAfterChange('queue', 'Заказ выдан.');
+        if (token) pickupCode.focus();
+      }, 'Выдачу не удалось подтвердить.');
+    });
+    if ('BarcodeDetector' in window && typeof window.createImageBitmap === 'function') {
+      window.BarcodeDetector.getSupportedFormats().then(formats => {
+        pickupImage.hidden = !formats.includes('qr_code');
+        document.getElementById('pickup-image-label').hidden = pickupImage.hidden;
+      }).catch(() => {});
+      pickupImage.addEventListener('change', () => {
+        const file = pickupImage.files[0];
+        pickupImage.value = '';
+        if (!file || working) return;
+        if (file.size > 10 * 1024 * 1024) {
+          error.textContent = 'Фотография превышает 10 МБ. Можно ввести код вручную.';
+          return;
+        }
+        operate(async () => {
+          const image = await createImageBitmap(file);
+          try {
+            const results = await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(image);
+            const code = results.find(result => /^[A-Fa-f0-9]{12}$/.test(result.rawValue))?.rawValue;
+            if (!code) throw new Error('QR not found');
+            pickupCode.value = code;
+            feedback.textContent = 'Код считан. Подтверди выдачу.';
+          } finally {
+            image.close();
+          }
+        }, 'QR не считался. Введи код вручную.');
+      });
+    }
+  </script>
+</body>
+</html>

@@ -50,13 +50,16 @@ private const val CAFE_SOURCE = "bishkek-cafes"
 private const val MAP_STYLE = "https://tiles.openfreemap.org/styles/dark"
 private const val OSM_CREDIT = "https://www.openstreetmap.org/copyright"
 
-private data class Cafe(val id: String, val name: String, val address: String, val hours: String, val point: LatLng)
-private data class CafeDirectory(val geoJson: String, val cafes: List<Cafe>)
+private data class Cafe(val id: String, val name: String, val address: String, val hours: String, val point: LatLng) {
+    val openingHours = CafeOpeningHours.parse(hours)
+}
+private data class CafeDirectory(val geoJson: String, val cafes: List<Cafe>, val snapshot: String)
 
 private suspend fun loadDirectory(context: Context): CafeDirectory? = withContext(Dispatchers.IO) {
     try {
         val geoJson = context.assets.open("bishkek-cafes.geojson").bufferedReader().use { it.readText() }
-        val features = JSONObject(geoJson).getJSONArray("features")
+        val document = JSONObject(geoJson)
+        val features = document.getJSONArray("features")
         val cafes = List(features.length()) { index ->
             val feature = features.getJSONObject(index)
             val properties = feature.getJSONObject("properties")
@@ -64,7 +67,7 @@ private suspend fun loadDirectory(context: Context): CafeDirectory? = withContex
             Cafe(properties.getString("id"), properties.getString("name"), properties.optString("address"),
                 properties.optString("hours"), LatLng(coordinates.getDouble(1), coordinates.getDouble(0)))
         }
-        CafeDirectory(geoJson, cafes)
+        CafeDirectory(geoJson, cafes, document.optString("snapshot"))
     } catch (_: IOException) {
         null
     } catch (_: JSONException) {
@@ -78,6 +81,8 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
     val focus = LocalFocusManager.current
     val list = rememberLazyListState()
     var search by rememberSaveable { mutableStateOf("") }
+    var openOnly by rememberSaveable { mutableStateOf(false) }
+    var workMask by rememberSaveable { mutableIntStateOf(0) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var directory by remember { mutableStateOf<CafeDirectory?>(null) }
@@ -86,13 +91,27 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
         loaded = true
     }
     val data = directory
-    val selected = remember(data, selectedId) { data?.cafes?.firstOrNull { it.id == selectedId } }
+    val now by rememberClock(15_000L)
+    val workData = rememberWorkCafeAttributes()
+    val statuses = remember(data, now) {
+        data?.cafes.orEmpty().associate { it.id to (it.openingHours?.statusAt(now) ?: CafeHoursStatus.Unknown) }
+    }
+    val visibleIds = remember(statuses, openOnly, workData, workMask) {
+        workCafeMapIds(statuses, openOnly, workData, workMask)
+    }
+    val workFiltersActive = workMask != 0 && workData.byId.keys.any(statuses::containsKey)
+    val selected = remember(data, selectedId, visibleIds) {
+        data?.cafes?.firstOrNull { it.id == selectedId && (visibleIds == null || it.id in visibleIds) }
+    }
     LaunchedEffect(selected?.id) {
         if (selected != null) list.scrollToItem(0)
     }
-    val matches = remember(data, search) {
+    val matches = remember(data, search, visibleIds) {
         val query = search.trim()
-        data?.cafes.orEmpty().filter { it.name.contains(query, ignoreCase = true) || it.address.contains(query, ignoreCase = true) }
+        data?.cafes.orEmpty().filter {
+            (visibleIds == null || it.id in visibleIds) &&
+                (it.name.contains(query, ignoreCase = true) || it.address.contains(query, ignoreCase = true))
+        }
     }
 
     fun openLink(uri: Uri) {
@@ -112,7 +131,7 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
             }
         } else {
             Box(Modifier.weight(1.5f).fillMaxWidth()) {
-                CafeBasemap(data, selected, { focus.clearFocus(); selectedId = it }, Modifier.matchParentSize())
+                CafeBasemap(data, selected, visibleIds, { focus.clearFocus(); selectedId = it }, Modifier.matchParentSize())
                 Surface(Modifier.align(Alignment.TopCenter).padding(top = 8.dp), color = BackgroundColor, shape = CircleShape) {
                     SheetHeader("Кофейни Бишкека", onBack)
                 }
@@ -128,7 +147,9 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                                 Text(selected.name, color = TextColor, fontWeight = FontWeight.Bold)
                                 if (selected.address.isNotBlank()) Text(selected.address, color = MutedText)
-                                if (selected.hours.isNotBlank()) Text("Часы работы · ${selected.hours}", color = MutedText)
+                                Text(statuses.getValue(selected.id).label, color = MutedText)
+                                if (selected.hours.isNotBlank()) Text("Часы из каталога · ${selected.hours}", color = MutedText)
+                                Text(workData.byId[selected.id]?.describe() ?: "Условия для работы неизвестны", color = MutedText)
                                 TextButton({
                                     val route = Uri.parse("https://www.google.com/maps/dir/").buildUpon()
                                         .appendQueryParameter("api", "1")
@@ -141,10 +162,31 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
                     }
                 }
                 item("search", "search") {
-                    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(),
-                        label = { Text("Название или адрес") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+                    Column {
+                        OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(),
+                            label = { Text("Название или адрес") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+                        FilterChip(openOnly, { openOnly = !openOnly; focus.clearFocus() },
+                            label = { Text("Открыто сейчас") })
+                        WorkCafeFilterControls(workData, statuses.keys, workMask) {
+                            workMask = it
+                            focus.clearFocus()
+                        }
+                        Text(cafeHoursSource(data.snapshot), color = MutedText, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                if (matches.isEmpty()) item("empty", "message") { Text("Ничего не найдено", color = MutedText) }
+                if (matches.isEmpty()) item("empty", "message") {
+                    Text(when {
+                        workFiltersActive -> "По этим условиям кофейни не найдены"
+                        openOnly -> "По запросу нет кофеен, открытых по расписанию"
+                        else -> "Ничего не найдено"
+                    }, color = MutedText)
+                    if (openOnly || workFiltersActive) {
+                        TextButton({
+                            openOnly = false
+                            workMask = 0
+                        }) { Text("Сбросить фильтры") }
+                    }
+                }
                 items(matches, key = Cafe::id, contentType = { "cafe" }) { cafe ->
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
                         focus.clearFocus()
@@ -153,6 +195,7 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
                         .padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Text(cafe.name, color = if (cafe.id == selectedId) Accent else TextColor)
                         if (cafe.address.isNotBlank()) Text(cafe.address, color = MutedText, style = MaterialTheme.typography.bodySmall)
+                        Text(statuses.getValue(cafe.id).label, color = MutedText, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -164,10 +207,12 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
 }
 
 @Composable
-private fun CafeBasemap(directory: CafeDirectory, selected: Cafe?, onSelect: (String) -> Unit, modifier: Modifier) {
+private fun CafeBasemap(directory: CafeDirectory, selected: Cafe?, visibleIds: Set<String>?, onSelect: (String) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val select by rememberUpdatedState(onSelect)
+    val filter = remember(visibleIds) { cafeLayerFilter(visibleIds) }
+    val currentFilter by rememberUpdatedState(filter)
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var showError by remember { mutableStateOf(false) }
     var styleReady by remember { mutableStateOf(false) }
@@ -218,12 +263,15 @@ private fun CafeBasemap(directory: CafeDirectory, selected: Cafe?, onSelect: (St
             style.addLayer(CircleLayer(CAFE_LAYER, CAFE_SOURCE).withProperties(
                 circleColor(Color.rgb(140, 205, 110)), circleRadius(6f),
                 circleStrokeColor(Color.rgb(25, 35, 29)), circleStrokeWidth(1.5f)
-            ))
+            ).withFilter(currentFilter))
             styleReady = true
             showError = false
         }
         delay(12_000)
         if (!styleReady) showError = true
+    }
+    LaunchedEffect(map, styleReady, filter) {
+        if (styleReady) map?.style?.getLayerAs<CircleLayer>(CAFE_LAYER)?.setFilter(filter)
     }
     LaunchedEffect(map, selected?.id) {
         if (selected != null) map?.animateCamera(CameraUpdateFactory.newLatLngZoom(selected.point, 16.0))

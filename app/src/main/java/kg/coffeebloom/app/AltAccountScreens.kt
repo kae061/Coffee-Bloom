@@ -1,0 +1,227 @@
+package kg.coffeebloom.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.time.Instant
+import java.time.LocalDate
+
+@Composable
+internal fun AltAction(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(AltStyle.Radius).background(Color.White).altTap(onClick=onClick).padding(24.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text(title,color=AltStyle.Ink,fontSize=20.sp,fontWeight=FontWeight.Medium)
+            if(subtitle.isNotBlank()) Text(subtitle,color=AltStyle.Muted,fontSize=14.sp)
+        }
+        AltIcon(AltGlyph.Arrow)
+    }
+}
+
+@Composable
+internal fun AltProfileScreen(customer: Customer, phone: String?, onSignIn: () -> Unit, onEditName: (String) -> Unit,
+    onOrders: () -> Unit, onTables: () -> Unit, onCard: () -> Unit, onClub: () -> Unit,
+    onLocation: () -> Unit, onInfo: (ProfileSection) -> Unit, onSignOut: () -> Unit, onSwitch: () -> Unit) {
+    var editing by rememberSaveable {mutableStateOf(false)}
+    var name by rememberSaveable(customer.name) {mutableStateOf(customer.name)}
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        item {AltTitle("Ваш Coffee Bloom")}
+        item {
+            Column(Modifier.fillMaxWidth().background(AltStyle.Emerald,AltStyle.Radius).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                Text(customer.name.ifBlank {if(phone==null) "Кофе начинается с вас" else "Ваш кофейный ритуал"},color=Color.White,fontSize=28.sp)
+                Text(phone ?: "Войдите, чтобы заказывать и копить баллы",color=Color.White,fontSize=14.sp)
+                if(phone==null) AltChip("Войти",onClick=onSignIn) else AltChip("Изменить имя"){editing=true}
+            }
+        }
+        item {DesignModeSwitch(true,onSwitch)}
+        item {AltAction("Мои заказы","История и текущий заказ",onOrders)}
+        item {AltAction("Bloom Club","${customer.points} баллов · ${customer.cups} чашек",onClub)}
+        item {AltAction("Кофейня и получение",customer.table?.let {"Стол №$it"} ?: "Бишкек · с собой",onLocation)}
+        item {AltAction("Столики","Бронирование и QR стола",onTables)}
+        if(phone!=null) item {AltAction("Способ оплаты",if(customer.demoCard)Payment.DemoCard.title else "При получении",onCard)}
+        items(ProfileSection.entries) {section->AltAction(section.title,""){onInfo(section)}}
+        if(phone!=null) item {TextButton(onSignOut){Text("Выйти из профиля")}}
+    }
+    if(editing) AlertDialog(onDismissRequest={editing=false},title={Text("Ваше имя")},
+        text={OutlinedTextField(name,{name=it.take(48)},label={Text("Имя")})},
+        confirmButton={TextButton({onEditName(name.trim());editing=false}){Text("Сохранить")}},
+        dismissButton={TextButton({editing=false}){Text("Отмена")}})
+}
+
+@Composable
+internal fun AltFavoritesScreen(store: BloomStore, customer: Customer, onProduct: (Product) -> Unit,
+    onClub: () -> Unit, onMenu: () -> Unit) {
+    val saved=products.filter {it.id in store.favorites}
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        item {AltTitle("Bloom Club")}
+        item {AltAction("${customer.points} баллов · ${customer.cups} чашек","Открыть бонусы, подарки и абонемент",onClub)}
+        item {AltTitle("Любимые вкусы")}
+        if(saved.isEmpty()) item {
+            Text("Сохраните напиток сердечком — он будет ждать здесь",color=AltStyle.Muted,fontSize=16.sp)
+            Spacer(Modifier.height(24.dp))
+            AltButton("Выбрать любимый кофе",onClick=onMenu)
+        }
+        items(saved.chunked(2),key={it.first().id}) {row->
+            Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+                row.forEach {product->Box(Modifier.weight(1f)) {AltProductCard(product,true,{store.toggleFavorite(product.id)},{onProduct(product)})}}
+                if(row.size==1)Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AltOrdersScreen(customer: Customer, signedIn: Boolean, onOrder: (Order) -> Unit, onMenu: () -> Unit, onSignIn: () -> Unit) {
+    val now by rememberClock(15_000)
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        item {AltTitle("Ваши заказы")}
+        if(!signedIn) item {AltAction("Войти в профиль","История заказов сохранится на устройстве",onSignIn)}
+        if(customer.orders.isEmpty()) item {
+            Text("Время для первой чашки",color=AltStyle.Ink,fontSize=28.sp)
+            Spacer(Modifier.height(16.dp))
+            Text("Выберите кофе и соберите свой вкус",color=AltStyle.Muted,fontSize=16.sp)
+            Spacer(Modifier.height(24.dp))
+            AltButton("Открыть меню",onClick=onMenu)
+        }
+        items(customer.orders,key={it.id}) {order->
+            AltEntrance(customer.orders.indexOf(order)%6,order.id) {
+                Column(Modifier.fillMaxWidth().clip(AltStyle.Radius).background(Color.White)
+                    .altTap(onClick={onOrder(order)}).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                        Text("#${order.number}",color=AltStyle.Emerald,fontSize=24.sp)
+                        Text(som(order.total),color=AltStyle.Ink,fontSize=20.sp)
+                    }
+                    Text(when {order.completed->"Получен";order.isReady(now)->"Готов к получению";else->"Готовим · к ${shopTime(order.readyAt)}"},color=AltStyle.Muted)
+                    LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        items(order.lines) {line->Photo(line.productId,Modifier.size(64.dp).clip(CircleShape))}
+                    }
+                    Text(order.lines.joinToString {"${it.product.name} × ${it.quantity}"},color=AltStyle.Ink,fontSize=14.sp)
+                    Text("Детали, QR и повтор заказа →",color=AltStyle.Emerald,fontSize=14.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AltCartScreen(customer: Customer, comment: String, onComment: (String) -> Unit, onBack: () -> Unit,
+    onMenu: () -> Unit, onLocation: () -> Unit, onClear: () -> Unit, onAdjust: (String,Int) -> Unit, onCheckout: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        AltPageHeader("Ваша корзина",onBack)
+        LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+            if(customer.cart.isEmpty()) item {
+                Text("Чашка пока пуста",color=AltStyle.Ink,fontSize=28.sp)
+                Spacer(Modifier.height(16.dp))
+                AltButton("Найти свой кофе",onClick=onMenu)
+            }
+            items(customer.cart,key={it.key}) {line->
+                Column(Modifier.fillMaxWidth().background(Color.White,AltStyle.Radius).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+                        Photo(line.productId,Modifier.size(88.dp).clip(AltStyle.Radius))
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Text(line.product.name,color=AltStyle.Ink,fontSize=20.sp)
+                            Text(line.summary,color=AltStyle.Muted,fontSize=14.sp)
+                            Text(som(line.price),color=AltStyle.Emerald,fontSize=16.sp)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        TextButton({onAdjust(line.key,-line.quantity)}){Text("Удалить")}
+                        Spacer(Modifier.weight(1f))
+                        TextButton({onAdjust(line.key,-1)}){Text("−",fontSize=24.sp)}
+                        Text("${line.quantity}",color=AltStyle.Ink)
+                        IconButton({if(line.quantity<99)onAdjust(line.key,1)},enabled=line.quantity<99){AltIcon(AltGlyph.Plus)}
+                    }
+                }
+            }
+            if(customer.cart.isNotEmpty()) {
+                item {AltAction("Получение",customer.table?.let {"К столу №$it"} ?: "С собой",onLocation)}
+                item {OutlinedTextField(comment,{onComment(it.take(300))},Modifier.fillMaxWidth(),label={Text("Комментарий к заказу")},shape=AltStyle.Radius)}
+                item {TextButton(onClear){Text("Очистить корзину")}}
+            }
+        }
+        if(customer.cart.isNotEmpty()) Box(Modifier.padding(16.dp)) {
+            AltButton("Оформить · ${som(customer.cart.sumOf(CartLine::price))}",onClick=onCheckout)
+        }
+    }
+}
+
+@Composable
+internal fun AltCheckoutScreen(customer: Customer, onBack: () -> Unit, onLink: () -> Unit, onLocation: () -> Unit,
+    onPlace: (Long?,Payment,Boolean,Boolean) -> Unit) {
+    var pickup by rememberSaveable {mutableStateOf<Long?>(null)}
+    var day by rememberSaveable {mutableStateOf("")}
+    var payment by rememberSaveable {mutableStateOf(Payment.AtCafe)}
+    var cup by rememberSaveable {mutableStateOf(false)}
+    var points by rememberSaveable {mutableStateOf(false)}
+    var error by rememberSaveable {mutableStateOf<String?>(null)}
+    val now by rememberClock(15_000)
+    val today=Instant.ofEpochMilli(now).atZone(shopZone).toLocalDate()
+    val selectedDay=if(day.isBlank())today else maxOf(today,LocalDate.parse(day))
+    val slots=remember(selectedDay,now){serviceSlots(selectedDay,now,5,5,5)}
+    LaunchedEffect(slots){if(pickup !in slots)pickup=null}
+    val selectedPayment=if(customer.demoCard)payment else Payment.AtCafe
+    val quote=customer.quote(cup,points)
+    Column(Modifier.fillMaxSize()) {
+        AltPageHeader("Почти готово",onBack)
+        LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
+            item {AltAction("Получение",customer.table?.let {"К столу №$it"} ?: "С собой · Бишкек",onLocation)}
+            if(customer.table==null) item {
+                Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                    AltTitle("Когда заберёте?")
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        AltChip("Сегодня",selectedDay==today){day=today.toString();pickup=null}
+                        AltChip("Завтра",selectedDay!=today){day=today.plusDays(1).toString();pickup=null}
+                    }
+                    if(slots.isEmpty()) Text("На сегодня время закончилось. Выберите завтра.",color=AltStyle.Muted)
+                    LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        items(slots){time->AltChip(shopTime(time),pickup==time){pickup=time;error=null}}
+                    }
+                }
+            }
+            item {
+                AltTitle("Оплата")
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    AltChip("При получении",selectedPayment==Payment.AtCafe){payment=Payment.AtCafe}
+                    if(customer.demoCard)AltChip("Демо-карта",selectedPayment==Payment.DemoCard){payment=Payment.DemoCard}
+                }
+                TextButton(onLink){Text(if(customer.demoCard) "Управлять демо-картой" else "Добавить демо-карту")}
+            }
+            item {
+                AltTitle("Бонусы")
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("Использовать чашку (${customer.cups})",Modifier.weight(1f),color=AltStyle.Ink)
+                    Switch(cup,{cup=it},enabled=customer.cups>0 && customer.cart.any {it.product.category==Category.Coffee})
+                }
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("Списать баллы (${customer.points})",Modifier.weight(1f),color=AltStyle.Ink)
+                    Switch(points,{points=it},enabled=customer.points>0)
+                }
+                if(quote.cupDiscount>0)Text("Чашка: −${som(quote.cupDiscount)}",color=AltStyle.Muted)
+                if(quote.points>0)Text("Баллы: −${quote.points}",color=AltStyle.Muted)
+                Text("Будет начислено ${quote.earned} баллов",color=AltStyle.Muted)
+            }
+            item {Text("Демонстрационный заказ. Деньги не списываются.",color=AltStyle.Muted,fontSize=14.sp)}
+            if(error!=null)item {Text(error.orEmpty(),color=MaterialTheme.colorScheme.error)}
+        }
+        Box(Modifier.padding(16.dp)) {
+            AltButton("Заказать · ${som(quote.total)}") {
+                if(customer.cart.isEmpty())error="Корзина пуста"
+                else if(customer.table==null && (pickup==null || pickup!!<System.currentTimeMillis()+4*60_000L))error="Выберите доступное время получения"
+                else onPlace(pickup,selectedPayment,cup,points)
+            }
+        }
+    }
+}

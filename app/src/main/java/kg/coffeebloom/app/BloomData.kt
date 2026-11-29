@@ -123,14 +123,28 @@ internal enum class Syrup(val title: String, val extra: Int) {
 }
 
 @Serializable
+internal enum class CoffeeBeans(val title: String) {
+    House("Бленд Bloom"), Brazil("Бразилия"), Ethiopia("Эфиопия")
+}
+
+@Serializable
+internal enum class FoamLevel(val title: String) {
+    Regular("Классическая"), Light("Лёгкая"), Extra("Пышная")
+}
+
+internal enum class UiDesignMode { Classic, EditorialAlt }
+
+@Serializable
 internal data class DrinkOptions(
     val large: Boolean = false, val milk: Milk = Milk.Regular,
-    val syrup: Syrup = Syrup.None, val sugar: Int = 0
+    val syrup: Syrup = Syrup.None, val sugar: Int = 0,
+    val beans: CoffeeBeans = CoffeeBeans.House, val foam: FoamLevel = FoamLevel.Regular
 )
 
 @Serializable
 internal data class CartLine(val productId: String, val options: DrinkOptions = DrinkOptions(), val quantity: Int = 1) {
-    val key get() = "$productId/" + options.large + "/" + options.milk.name + "/" + options.syrup.name + "/" + options.sugar
+    val key get() = "$productId/" + options.large + "/" + options.milk.name + "/" + options.syrup.name + "/" + options.sugar +
+        (if (options.beans != CoffeeBeans.House || options.foam != FoamLevel.Regular) "/${options.beans.name}/${options.foam.name}" else "")
     val product get() = productById.getValue(productId)
     val volume get() = if (options.large) product.largeVolume else product.volume
     val unitPrice get() = product.price + (if (options.large) 40 else 0) + options.milk.extra + options.syrup.extra
@@ -140,6 +154,8 @@ internal data class CartLine(val productId: String, val options: DrinkOptions = 
         if (product.hasMilk) add(options.milk.title)
         if (options.syrup != Syrup.None) add(options.syrup.title)
         add(if (options.sugar == 0) "Без сахара" else "Сахар ×" + options.sugar)
+        if (options.beans != CoffeeBeans.House) add(options.beans.title)
+        if (product.hasMilk && options.foam != FoamLevel.Regular) add("Пенка: ${options.foam.title.lowercase()}")
     }.joinToString(" · ") else product.description
 }
 
@@ -178,7 +194,7 @@ internal enum class Payment(val title: String) {
 internal data class Customer(
     val name: String = "", val cart: List<CartLine> = emptyList(), val table: Int? = null,
     val demoCard: Boolean = false, val orders: List<Order> = emptyList(), val points: Int = 0, val cups: Int = 0,
-    val welcomeCupSteps: Int = 1
+    val welcomeCupSteps: Int = 1, val usualDrink: CartLine? = null
 )
 
 @Serializable
@@ -195,7 +211,7 @@ internal data class Gift(val id: String, val sender: String, val recipient: Stri
 internal data class BloomData(
     val phone: String? = null, val customers: Map<String, Customer> = emptyMap(),
     val bookings: List<Booking> = emptyList(), val gifts: List<Gift> = emptyList(),
-    val onboardingSeen: Boolean = false
+    val onboardingSeen: Boolean = false, val guestUsualDrink: CartLine? = null
 ) {
     val customer get() = phone?.let(customers::get)
 }
@@ -243,6 +259,7 @@ internal fun normalizePhone(input: String): String? {
 }
 
 internal class BloomStore(context: Context) {
+    private val appContext = context.applicationContext
     private val preferences = context.getSharedPreferences("coffee_bloom", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -253,6 +270,51 @@ internal class BloomStore(context: Context) {
     var loaded by mutableStateOf(false)
         private set
 
+    var designMode by mutableStateOf(runCatching {
+        UiDesignMode.valueOf(preferences.getString("ui_design", null) ?: "Classic")
+    }.getOrDefault(UiDesignMode.Classic))
+        private set
+    var favorites by mutableStateOf(preferences.getStringSet("favorites", emptySet())?.toSet().orEmpty())
+        private set
+    var searchHistory by mutableStateOf(runCatching {
+        json.decodeFromString<List<String>>(preferences.getString("search_history", null) ?: "[]")
+    }.getOrDefault(emptyList()))
+        private set
+
+    fun toggleDesign() {
+        designMode = if (designMode == UiDesignMode.Classic) UiDesignMode.EditorialAlt else UiDesignMode.Classic
+        preferences.edit().putString("ui_design", designMode.name).apply()
+        UsualDrinkWidget.refresh(appContext, this)
+    }
+
+    fun toggleFavorite(id: String) {
+        favorites = if (id in favorites) favorites - id else favorites + id
+        preferences.edit().putStringSet("favorites", favorites).apply()
+    }
+
+    val usualDrink: CartLine?
+        get() = (if (data.phone == null) data.guestUsualDrink else data.customer?.usualDrink)
+            ?.takeIf { productById[it.productId]?.isDrink == true }
+
+    fun toggleUsualDrink(line: CartLine) {
+        if (productById[line.productId]?.isDrink != true) return
+        val selected = if (usualDrink?.key == line.key) null else line.copy(quantity = 1)
+        if (data.phone == null) update(data.copy(guestUsualDrink = selected))
+        else editCustomer { it.copy(usualDrink = selected) }
+    }
+
+    fun rememberSearch(query: String) {
+        val term = query.trim().take(80)
+        if (term.isBlank()) return
+        searchHistory = (listOf(term) + searchHistory.filterNot { it.equals(term, true) }).take(8)
+        preferences.edit().putString("search_history", json.encodeToString(searchHistory)).apply()
+    }
+
+    fun clearSearchHistory() {
+        searchHistory = emptyList()
+        preferences.edit().remove("search_history").apply()
+    }
+
     init {
         scope.launch {
             data = withContext(Dispatchers.IO) {
@@ -261,6 +323,7 @@ internal class BloomStore(context: Context) {
                 } ?: BloomData()
             }
             loaded = true
+            UsualDrinkWidget.refresh(appContext, this@BloomStore)
         }
         scope.launch(Dispatchers.IO) {
             for (snapshot in writes) {
@@ -270,8 +333,13 @@ internal class BloomStore(context: Context) {
     }
 
     private fun update(next: BloomData) {
+        val previousPhone = data.phone
+        val previousUsual = usualDrink
         data = next
         writes.trySend(next)
+        if (previousPhone != next.phone || previousUsual != usualDrink) {
+            UsualDrinkWidget.refresh(appContext, this)
+        }
     }
 
     fun editCustomer(change: (Customer) -> Customer) {

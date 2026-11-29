@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Заказать Coffee Bloom</title>
+  <style>
+    :root { color-scheme: dark; background: #19231d; color: #f8fcf7; font: 16px system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { max-width: 42rem; margin: auto; padding: 1rem; }
+    h1 { margin: .5rem 0; }
+    h2 { margin: 0 0 .75rem; font-size: 1.25rem; }
+    p { line-height: 1.5; }
+    header p, .muted { color: #bcd0c3; }
+    section { background: #222e28; border-radius: 1.5rem; margin: 1rem 0; padding: 1rem; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button, input, select, textarea { min-height: 2.75rem; }
+    input, select, textarea { background: #27332f; border: 1px solid #41534a; border-radius: 1rem; padding: .5rem .75rem; }
+    textarea, select { display: block; width: 100%; }
+    label { display: block; }
+    button { border: 0; padding: .5rem 1rem; border-radius: 1.5rem; background: #8ccd6e; color: #19231d; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #ffc84e; outline-offset: 2px; }
+    .menu-row, .actions { display: flex; gap: .75rem; align-items: center; }
+    .menu-row { padding: .5rem 0; justify-content: space-between; }
+    .menu-row + .menu-row { border-top: 1px solid #41534a; }
+    .menu-row input { flex: 0 0 4.5rem; width: 4.5rem; }
+    .actions { flex-wrap: wrap; }
+    .actions > * { flex: 1; }
+    #status { min-height: 1.5rem; color: #bcd0c3; }
+    #pickup-code { overflow-wrap: anywhere; user-select: all; }
+    #pickup-qr { width: 10rem; height: 10rem; background: white; border-radius: 1rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Coffee Bloom</h1><p>Локальный пилот · самовывоз</p>
+    <nav aria-label="Заказы"><a href="/group">Общий заказ</a> · <a href="/gift">Подарок</a></nav>
+  </header>
+  <p id="status" role="status" aria-live="polite"></p>
+  <form id="order-form">
+    <section>
+      <h2>Меню</h2>
+      <div id="menu"></div>
+      <p id="total" class="muted"></p>
+    </section>
+    <section>
+      <label for="slot">Время самовывоза</label>
+      <select id="slot" required></select>
+      <p><label for="comment">Комментарий</label><textarea id="comment" maxlength="200" rows="2"></textarea></p>
+      <div class="actions">
+        <button id="refresh" type="button">Обновить наличие</button>
+        <button id="submit" type="submit">Оформить заказ</button>
+      </div>
+    </section>
+  </form>
+  <section id="tracking" hidden>
+    <h2>Мой заказ</h2>
+    <p id="order-summary"></p>
+    <p id="payment-status" class="muted" hidden></p>
+    <img id="pickup-qr" alt="QR-код выдачи" hidden>
+    <p id="pickup-code" hidden></p>
+    <div class="actions">
+      <button id="poll" type="button">Обновить статус</button>
+      <button id="arrival" type="button">Буду через 10 минут</button>
+      <button id="new-order" type="button" hidden>Новый заказ</button>
+      <button id="sandbox-payment" type="button" hidden>Тестовая оплата Freedom Pay</button>
+    </div>
+  </section>
+  <script type="module">
+    const $ = id => document.getElementById(id);
+    const storageKey = "bloom-pilot-order";
+    function storedState() {
+      try { return JSON.parse(sessionStorage.getItem(storageKey) || "{}"); }
+      catch { return {}; }
+    }
+    const state = storedState();
+    const save = () => sessionStorage.setItem(storageKey, JSON.stringify(state));
+    const prices = new Map();
+    const money = amount => new Intl.NumberFormat("ru-KG", {
+      style: "currency", currency: "KGS", maximumFractionDigits: 2
+    }).format(amount / 100);
+    const time = value => new Intl.DateTimeFormat("ru-KG", {
+      timeZone: "Asia/Bishkek", dateStyle: "short", timeStyle: "short"
+    }).format(new Date(value));
+    const statuses = {
+      pending: "Ожидает подтверждения", accepted: "Принят", preparing: "Готовится",
+      ready: "Готов", issued: "Выдан", rejected: "Отклонён", cancelled: "Отменён", expired: "Истёк"
+    };
+    const active = new Set(["pending", "accepted", "preparing", "ready"]);
+    const errors = {
+      invalid_session: "Гостевая сессия истекла.",
+      idempotency_conflict: "Этот запрос уже был отправлен с другим составом.",
+      order_not_found: "Заказ недоступен для этой сессии.",
+      product_unavailable: "Одна из позиций закончилась. Обнови наличие.",
+      slot_full: "Этот слот уже заполнен. Выбери другое время.",
+      slot_unavailable: "Этот слот больше недоступен. Обнови список.",
+      order_not_active: "Заказ уже завершён."
+    };
+    let busy = false;
+    let tracking = false;
+    let sandbox = false;
+    let displayedCode = null;
+    let qrUrl = null;
+    const status = message => { $("status").textContent = message; };
+    async function call(path, { body, method = "GET", key } = {}) {
+      const headers = {};
+      if (state.token) headers.Authorization = "Bearer " + state.token;
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      if (key) headers["Idempotency-Key"] = key;
+      const response = await fetch(path, {
+        method, headers, signal: AbortSignal.timeout(12000), body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        const message = typeof payload.detail === "string" ? payload.detail :
+          payload.detail?.message || "Запрос завершился с ошибкой.";
+        const error = new Error(errors[message] ?? message);
+        error.status = response.status;
+        throw error;
+      }
+      return payload;
+    }
+    async function run(action) {
+      if (busy) return;
+      busy = true;
+      document.querySelectorAll("button").forEach(button => { button.disabled = true; });
+      try { await action(); }
+      catch (error) { status(error.message); }
+      finally {
+        busy = false;
+        document.querySelectorAll("button").forEach(button => { button.disabled = false; });
+      }
+    }
+    function quantities() {
+      return [...$("menu").querySelectorAll("input[data-item]")].filter(input => !input.disabled && input.valueAsNumber > 0)
+        .map(input => ({ product_id: input.dataset.item, quantity: input.valueAsNumber }));
+    }
+    function updateTotal() {
+      const amount = quantities().reduce((sum, line) => sum + line.quantity * prices.get(line.product_id), 0);
+      $("total").textContent = "По текущему меню · " + money(amount);
+    }
+    async function loadMenu() {
+      const draft = new Map(quantities().map(line => [line.product_id, line.quantity]));
+      const selected = $("slot").value;
+      const [menu, schedule] = await Promise.all([call("/v1/menu"), call("/v1/slots")]);
+      prices.clear();
+      $("menu").replaceChildren();
+      for (const item of menu.items) {
+        prices.set(item.id, item.price);
+        const row = document.createElement("label");
+        row.className = "menu-row";
+        const title = document.createElement("span");
+        title.textContent = item.name + " · " + (item.available ? money(item.price) : "Закончилось");
+        const count = document.createElement("input");
+        count.type = "number";
+        count.min = "0";
+        count.max = "10";
+        count.value = item.available ? String(draft.get(item.id) ?? 0) : "0";
+        count.disabled = !item.available;
+        count.dataset.item = item.id;
+        count.setAttribute("aria-label", "Количество: " + item.name);
+        count.addEventListener("input", updateTotal);
+        row.append(title, count);
+        $("menu").append(row);
+      }
+      $("slot").replaceChildren(new Option("Выбери доступное время", ""));
+      for (const slot of schedule.slots.filter(entry => entry.remaining > 0)) {
+        $("slot").append(new Option(time(slot.pickup_at), slot.pickup_at));
+      }
+      if ([...$("slot").options].some(option => option.value === selected)) $("slot").value = selected;
+      updateTotal();
+    }
+    async function session() {
+      if (!state.token) {
+        const result = await call("/v1/guest-sessions", { method: "POST" });
+        state.token = result.token;
+        save();
+      }
+    }
+    async function showOrder(order) {
+      state.orderId = order.id;
+      delete state.attempt;
+      save();
+      $("order-form").hidden = true;
+      $("tracking").hidden = false;
+      $("order-summary").textContent = (statuses[order.status] ?? order.status) + " · " + time(order.pickup_at) + " · " + money(order.total);
+      $("pickup-code").hidden = !order.pickup_code;
+      $("pickup-code").textContent = order.pickup_code ? "Код выдачи · " + order.pickup_code : "";
+      tracking = active.has(order.status);
+      $("arrival").hidden = !tracking;
+      $("new-order").hidden = tracking;
+      $("sandbox-payment").hidden = !sandbox || order.status !== "pending" ||
+        order.payment === "gift" || ![null, undefined, "awaiting"].includes(order.payment_state);
+      const paymentMessages = {
+        initiating: "Создаём тестовую оплату", awaiting: "Ожидаем тестовую оплату",
+        paid: "Тестовая оплата подтверждена", unknown: "Тестовая оплата требует сверки",
+        failed: "Тестовая оплата отклонена", paid_after_cancel: "Тестовая оплата прошла после отмены"
+      };
+      const paymentLabel = paymentMessages[order.payment_state];
+      $("payment-status").textContent = paymentLabel || "";
+      $("payment-status").hidden = !paymentLabel;
+      if ((order.pickup_code ?? null) !== displayedCode) {
+        if (qrUrl) URL.revokeObjectURL(qrUrl);
+        qrUrl = null;
+        displayedCode = null;
+        $("pickup-qr").hidden = true;
+        $("pickup-qr").removeAttribute("src");
+        if (order.pickup_code) {
+          try {
+            const response = await fetch("/v1/orders/" + encodeURIComponent(order.id) + "/pickup-qr", {
+              headers: { Authorization: "Bearer " + state.token }, signal: AbortSignal.timeout(5000)
+            });
+            if (response.ok) {
+              qrUrl = URL.createObjectURL(await response.blob());
+              $("pickup-qr").src = qrUrl;
+              $("pickup-qr").hidden = false;
+              displayedCode = order.pickup_code;
+            }
+          } catch {
+            // The manual code remains available when the image request fails.
+          }
+        }
+      }
+    }
+    async function poll() {
+      await showOrder(await call("/v1/orders/" + encodeURIComponent(state.orderId)));
+    }
+    async function sendOrder() {
+      await session();
+      try {
+        await showOrder(await call("/v1/orders", { method: "POST", key: state.attempt.key, body: state.attempt.body }));
+        status("Заказ отправлен на стойку.");
+      } catch (error) {
+        if (error.status && error.status < 500) {
+          delete state.attempt;
+          if (error.status === 401) delete state.token;
+          save();
+        } else {
+          status("Ответ не получен. Кнопка «Оформить заказ» безопасно повторит тот же запрос.");
+          return;
+        }
+        throw error;
+      }
+    }
+    $("order-form").addEventListener("submit", event => {
+      event.preventDefault();
+      run(async () => {
+        if (!state.attempt) {
+          const lines = quantities();
+          if (!lines.length) return status("Добавь хотя бы одну позицию.");
+          state.attempt = { key: crypto.randomUUID(), body: { pickup_at: $("slot").value, lines, comment: $("comment").value } };
+          save();
+        }
+        await sendOrder();
+      });
+    });
+    $("refresh").addEventListener("click", () => run(loadMenu));
+    $("poll").addEventListener("click", () => run(poll));
+    $("new-order").addEventListener("click", () => run(async () => {
+      delete state.orderId;
+      save();
+      $("order-form").reset();
+      $("tracking").hidden = true;
+      $("order-form").hidden = false;
+      status("");
+      await loadMenu();
+    }));
+    $("arrival").addEventListener("click", () => run(async () => {
+      await call("/v1/orders/" + encodeURIComponent(state.orderId) + "/arrival", { method: "POST", body: { minutes: 10 } });
+      await poll();
+      status("Обновление отправлено бариста.");
+    }));
+    $("sandbox-payment").addEventListener("click", () => run(async () => {
+      const result = await call("/v1/orders/" + encodeURIComponent(state.orderId) + "/payment-test", { method: "POST" });
+      if (!result.url) return poll();
+      const target = new URL(result.url);
+      if (target.protocol !== "https:" || target.username || target.password ||
+          !(target.hostname === "freedompay.kg" || target.hostname.endsWith(".freedompay.kg"))) {
+        throw new Error("Ссылка провайдера отклонена.");
+      }
+      window.location.assign(target);
+    }));
+    setInterval(() => {
+      if (tracking && !document.hidden) run(poll);
+    }, 15000);
+    run(async () => {
+      sandbox = (await call("/v1/payments/freedompay/availability").catch(() => ({}))).sandbox === true;
+      if (state.orderId) await poll();
+      else {
+        await loadMenu();
+        if (state.attempt) await sendOrder();
+      }
+    });
+  </script>
+</body>
+</html>

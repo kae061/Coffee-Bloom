@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Данные для карты · Coffee Bloom</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #19231d;
+      --panel: #222e28;
+      --field: #27332f;
+      --ink: #f8fcf7;
+      --muted: #bcd0c3;
+      --accent: #8ccd6e;
+      --error: #ebb0ab;
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--background); color: var(--ink); }
+    main { width: min(100%, 768px); margin-inline: auto; padding: 24px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(1.5rem, 5vw, 2rem); }
+    h2 { font-size: 1.25rem; }
+    a { color: var(--accent); }
+    a, button, select, input { border-radius: 8px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .panel { margin-top: 24px; padding: 24px; border-radius: 24px; background: var(--panel); }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    header a { display: inline-block; margin-bottom: 8px; }
+    .muted, label { color: var(--muted); }
+    .guide, fieldset, #verified { margin-top: 16px; }
+    .field { display: grid; min-width: 0; gap: 8px; }
+    fieldset { display: grid; gap: 16px; padding: 0; border: 0; min-width: 0; }
+    .attributes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    input, select, button { min-height: 48px; border: 0; font: inherit; }
+    input, select { width: 100%; min-width: 0; padding: 8px 16px; background: var(--field); color: var(--ink); }
+    button { width: fit-content; padding: 8px 16px; background: var(--accent); color: var(--background); cursor: pointer; font-weight: 650; }
+    button.secondary { background: var(--field); color: var(--ink); }
+    button:disabled { opacity: .65; cursor: wait; }
+    button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--muted); }
+    #error { margin-top: 16px; color: var(--error); }
+    #status { color: var(--accent); }
+    #error:empty { margin-top: 0; }
+    [hidden] { display: none !important; }
+    @media (max-width: 540px) {
+      main, .panel { padding: 16px; }
+      .attributes { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <a href="/staff">Панель бариста</a>
+      <h1>Данные для карты</h1>
+    </header>
+    <p id="error" role="alert"></p>
+
+    <section id="access" class="panel" aria-labelledby="access-title">
+      <h2 id="access-title">Вход для сотрудников</h2>
+      <form id="login" autocomplete="off">
+        <fieldset id="login-fields">
+          <div class="field">
+            <label for="credential">Токен доступа</label>
+            <input id="credential" type="password" required maxlength="256" spellcheck="false" autocapitalize="off" autocomplete="off">
+          </div>
+          <button type="submit">Открыть список точек</button>
+        </fieldset>
+      </form>
+    </section>
+
+    <section id="editor" class="panel" aria-labelledby="editor-title" hidden>
+      <div class="row">
+        <h2 id="editor-title">Проверка условий для работы</h2>
+        <button id="logout" class="secondary" type="button">Выйти</button>
+      </div>
+      <p id="verification-guide" class="muted guide">Проверьте условия в точке. Если ответа нет, оставьте «Неизвестно». После сохранения карта использует эти данные 30 дней.</p>
+      <form id="venue-form" aria-describedby="verification-guide">
+        <fieldset id="venue-fields">
+          <div class="field">
+            <label for="venue">Точка на карте</label>
+            <select id="venue" required></select>
+          </div>
+          <div class="attributes">
+            <div class="field">
+              <label for="wifi">Wi‑Fi</label>
+              <select id="wifi"><option value="unknown">Неизвестно</option><option value="yes">Есть</option><option value="no">Нет</option></select>
+            </div>
+            <div class="field">
+              <label for="outlets">Розетки</label>
+              <select id="outlets"><option value="unknown">Неизвестно</option><option value="yes">Есть</option><option value="no">Нет</option></select>
+            </div>
+            <div class="field">
+              <label for="quiet">Тихо</label>
+              <select id="quiet"><option value="unknown">Неизвестно</option><option value="yes">Да</option><option value="no">Нет</option></select>
+            </div>
+          </div>
+          <button type="submit">Подтвердить данные</button>
+        </fieldset>
+      </form>
+      <p id="verified" class="muted"></p>
+      <p id="status" role="status"></p>
+    </section>
+  </main>
+  <script type="module">
+    const get = id => document.getElementById(id);
+    const error = get('error');
+    const status = get('status');
+    const credential = get('credential');
+    const venueSelect = get('venue');
+    const loginFields = get('login-fields');
+    const venueFields = get('venue-fields');
+    const logout = get('logout');
+    const attributeNames = ['wifi', 'outlets', 'quiet'];
+    const dateFormat = new Intl.DateTimeFormat('ru-KG', {
+      dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bishkek'
+    });
+    const errors = new Map([
+      ['invalid_session', 'Токен доступа не принят. Войдите снова.'],
+      ['venue_catalog_unavailable', 'Список точек на сервере недоступен.'],
+      ['venue_not_found', 'Точка больше не входит в список на карте.'],
+      ['connection', 'Сервер не ответил. Проверьте подключение и повторите запрос.']
+    ]);
+    let token = '';
+    let venues = new Map();
+    let busy = false;
+
+    async function api(path, body) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` };
+      if (body) headers['Content-Type'] = 'application/json';
+      try {
+        const response = await fetch(`/v1/staff/venue-attributes${path}`, {
+          method: body ? 'PUT' : 'GET', headers, body: body ? JSON.stringify(body) : undefined,
+          credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal
+        });
+        const data = await response.json();
+        if (!response.ok) throw { status: response.status, detail: data.detail };
+        return data;
+      } catch (failure) {
+        if (failure.status) throw failure;
+        throw { detail: 'connection' };
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    function setBusy(value) {
+      busy = value;
+      loginFields.disabled = value;
+      venueFields.disabled = value;
+      logout.disabled = value;
+    }
+
+    function exit() {
+      token = '';
+      credential.value = '';
+      venues.clear();
+      venueSelect.replaceChildren();
+      status.textContent = '';
+      get('verified').textContent = '';
+      get('editor').hidden = true;
+      get('access').hidden = false;
+    }
+
+    function showSelection() {
+      const attributes = venues.get(venueSelect.value)?.attributes;
+      for (const field of attributeNames) {
+        get(field).value = attributes?.[field] === true ? 'yes' : attributes?.[field] === false ? 'no' : 'unknown';
+      }
+      get('verified').textContent = attributes
+        ? `Последняя проверка · ${dateFormat.format(new Date(attributes.verified_at))} · Бишкек`
+        : 'Условия ещё не проверяли.';
+    }
+
+    get('login').addEventListener('submit', async event => {
+      event.preventDefault();
+      if (busy) return;
+      const candidate = credential.value.trim();
+      credential.value = '';
+      if (!/^[!-~]{32,256}$/.test(candidate)) {
+        error.textContent = 'Проверьте служебный токен.';
+        credential.focus();
+        return;
+      }
+      error.textContent = '';
+      token = candidate;
+      setBusy(true);
+      try {
+        const { items } = await api('');
+        venues = new Map(items.map(item => [item.id, item]));
+        if (!items.length) throw { detail: 'venue_catalog_unavailable' };
+        venueSelect.replaceChildren(...items.map(item => new Option(
+          [item.name, item.address, item.id].filter(Boolean).join(' · '), item.id
+        )));
+        showSelection();
+        get('access').hidden = true;
+        get('editor').hidden = false;
+      } catch (failure) {
+        exit();
+        error.textContent = errors.get(failure.detail) || 'Не удалось загрузить точки.';
+      } finally {
+        setBusy(false);
+        (token ? venueSelect : credential).focus();
+      }
+    });
+
+    venueSelect.addEventListener('change', () => {
+      error.textContent = '';
+      status.textContent = '';
+      showSelection();
+    });
+
+    get('venue-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const venue = venues.get(venueSelect.value);
+      if (busy || !token || !venue) return;
+      const path = venue.id.split('/').map(encodeURIComponent).join('/');
+      const data = Object.fromEntries(attributeNames.map(key => {
+        const value = get(key).value;
+        return [key, value === 'unknown' ? null : value === 'yes'];
+      }));
+      error.textContent = '';
+      status.textContent = '';
+      setBusy(true);
+      try {
+        venue.attributes = await api(`/${path}`, data);
+        showSelection();
+        status.textContent = 'Подтверждение сохранено.';
+      } catch (failure) {
+        if (failure.status === 401) exit();
+        error.textContent = errors.get(failure.detail) || 'Не удалось сохранить подтверждение.';
+      } finally {
+        setBusy(false);
+        (token ? venueSelect : credential).focus();
+      }
+    });
+
+    logout.addEventListener('click', () => {
+      if (busy) return;
+      exit();
+      error.textContent = '';
+      credential.focus();
+    });
+  </script>
+</body>
+</html>

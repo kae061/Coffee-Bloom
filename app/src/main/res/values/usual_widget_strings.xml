@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usual_widget_title">Мой обычный</string>
+    <string name="usual_widget_empty">Напиток не выбран</string>
+    <string name="usual_widget_browse">Открыть Coffee Bloom</string>
+    <string name="usual_widget_order">В корзину · %1$s</string>
+</resources>

@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Общая корзина · Coffee Bloom</title>
+  <style>
+    :root { color-scheme: dark; background: #19231d; color: #f8fcf7; font: 16px system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { max-width: 42rem; margin: auto; padding: 1rem; }
+    a { color: #b6e994; }
+    section { background: #222e28; border-radius: 1.5rem; margin: 1rem 0; padding: 1rem; }
+    h1 { margin-block: .5rem; }
+    h2 { margin-block-start: 0; font-size: 1.25rem; }
+    label { display: block; margin-bottom: .35rem; }
+    button, input, select { font: inherit; min-height: 2.75rem; padding: .5rem .75rem; }
+    button { border: 0; border-radius: 1.5rem; background: #8ccd6e; color: #19231d; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    input, select { width: 100%; border: 1px solid #41534a; border-radius: 1rem; background: #27332f; }
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #ffc84e; outline-offset: 2px; }
+    .actions, .fields { display: flex; gap: .75rem; flex-wrap: wrap; }
+    .fields > * { flex: 1 1 9rem; }
+    .line { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .75rem 0; border-bottom: 1px solid #41534a; }
+    .line input { width: 5rem; }
+    .muted, #status { color: #bcd0c3; }
+    #status { min-height: 1.5rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/order">Coffee Bloom</a>
+    <h1>Общая корзина</h1>
+  </header>
+  <p id="status" role="status" aria-live="polite"></p>
+  <button id="create" type="button">Создать общую корзину</button>
+  <section id="cart" hidden>
+    <h2>Позиции</h2>
+    <p id="cart-state" class="muted"></p>
+    <div id="lines"></div>
+    <p id="estimate"></p>
+    <button id="refresh" type="button">Обновить корзину</button>
+  </section>
+  <section id="invitation" hidden>
+    <h2>Приглашение</h2>
+    <div id="copy-invitation" hidden>
+      <label for="invite-link">Ссылка для участников</label>
+      <input id="invite-link" readonly>
+    </div>
+    <p class="actions">
+      <button id="copy" type="button" hidden>Скопировать ссылку</button>
+      <button id="rotate" type="button">Выпустить новую ссылку</button>
+      <button id="revoke" type="button">Отозвать ссылку</button>
+    </p>
+  </section>
+  <section id="add-panel" hidden>
+    <h2>Добавить позицию</h2>
+    <form id="add-form">
+      <p><label for="product">Позиция меню</label><select id="product" required></select></p>
+      <div class="fields">
+        <p><label for="quantity">Количество</label><input id="quantity" type="number" min="1" max="99" value="1" required></p>
+        <p id="size-field" hidden><label for="size">Размер</label><select id="size"><option value="false">Обычный</option><option value="true">Большой</option></select></p>
+        <p id="milk-field" hidden><label for="milk">Молоко</label><select id="milk"><option value="Regular">Коровье</option><option value="Oat">Овсяное</option><option value="Coconut">Кокосовое</option></select></p>
+        <p id="syrup-field" hidden><label for="syrup">Сироп</label><select id="syrup"><option value="None">Без сиропа</option><option value="Vanilla">Ванильный</option><option value="Caramel">Карамельный</option></select></p>
+        <p id="sugar-field" hidden><label for="sugar">Сахар</label><select id="sugar"><option value="0">Без сахара</option><option value="1">1 порция</option><option value="2">2 порции</option><option value="3">3 порции</option></select></p>
+        <p id="beans-field" hidden><label for="beans">Зёрна</label><select id="beans"><option value="House">Бленд Bloom</option><option value="Brazil">Бразилия</option><option value="Ethiopia">Эфиопия</option></select></p>
+        <p id="foam-field" hidden><label for="foam">Пенка</label><select id="foam"><option value="Regular">Классическая</option><option value="Light">Лёгкая</option><option value="Extra">Пышная</option></select></p>
+      </div>
+      <button type="submit">Добавить</button>
+    </form>
+  </section>
+  <section id="owner-actions" hidden>
+    <h2>Оформление</h2>
+    <p class="muted">После фиксации участники больше не могут менять позиции. Организатор оплачивает заказ на стойке.</p>
+    <button id="seal" type="button">Зафиксировать состав</button>
+    <form id="checkout" hidden>
+      <p><label for="slot">Время самовывоза</label><select id="slot" required></select></p>
+      <div class="actions">
+        <button id="reopen" type="button">Вернуть к редактированию</button>
+        <button type="submit">Оформить заказ</button>
+      </div>
+    </form>
+  </section>
+  <section id="tracking" hidden>
+    <h2>Заказ организатора</h2>
+    <p id="order-state"></p>
+    <p id="pickup-code" hidden></p>
+    <button id="poll" type="button">Обновить статус заказа</button>
+  </section>
+  <script type="module">
+    const $ = id => document.getElementById(id);
+    const origin = location.origin;
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    const sessionKey = "bloom-social-session";
+    const errors = {
+      invalid_session: "Гостевая сессия стала недействительной. Откройте новую корзину.",
+      group_not_found: "Корзина недоступна. Запросите у организатора действующее приглашение.",
+      group_version_conflict: "Состав изменился. Обновите корзину и проверьте позиции.",
+      group_state_conflict: "Состояние корзины изменилось. Обновите корзину.",
+      group_line_limit: "В корзине может быть до 30 позиций.",
+      group_line_not_found: "Эту позицию может изменить её автор.",
+      group_already_ordered: "Корзина уже оформлена. Обновите статус заказа.",
+      group_empty: "Добавьте хотя бы одну позицию.",
+      group_expired: "Срок корзины истёк.",
+      product_unavailable: "Позиция сейчас недоступна. Проверьте меню.",
+      unsupported_drink_options: "Для этой позиции выбраны неподходящие настройки.",
+      slot_unavailable: "Слот истёк. Обновите корзину и выберите другое время.",
+      slot_full: "Слот уже заполнен. Обновите корзину и выберите другое время."
+    };
+    const states = { open: "Открыта", sealed: "Состав зафиксирован", ordered: "Заказ оформлен", expired: "Срок истёк" };
+    const orderStates = { pending: "Ожидает подтверждения", accepted: "Принят", preparing: "Готовится", ready: "Готов", issued: "Выдан", rejected: "Отклонён", cancelled: "Отменён", expired: "Истёк" };
+    const time = new Intl.DateTimeFormat("ru-KG", { timeZone: "Asia/Bishkek", dateStyle: "short", timeStyle: "short" });
+    const money = new Intl.NumberFormat("ru-KG", { style: "currency", currency: "KGS", maximumFractionDigits: 2 });
+    let cartId = fragment.get("group");
+    let incomingInvite = fragment.get("invite");
+    let cart = null;
+    let menu = new Map();
+    let busy = false;
+
+    function makeKey() {
+      return Array.from(crypto.getRandomValues(new Uint8Array(16)), part => part.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function api(path, { method = "GET", body, auth = true, key } = {}) {
+      const headers = {};
+      if (auth) headers.Authorization = "Bearer " + await guestToken();
+      if (incomingInvite && path.startsWith("/v1/groups/")) headers["X-Group-Invitation"] = incomingInvite;
+      if (key) headers["Idempotency-Key"] = key;
+      if (body) headers["Content-Type"] = "application/json";
+      const response = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : null });
+      if (response.status === 204) return null;
+      const data = await response.json();
+      if (!response.ok) {
+        const failure = new Error(errors[data.detail] || "Запрос не выполнен. Проверьте поля и подключение.");
+        failure.status = response.status;
+        throw failure;
+      }
+      return data;
+    }
+
+    async function guestToken() {
+      const stored = () => JSON.parse(localStorage.getItem(sessionKey) || "null");
+      const live = session => session && Date.parse(session.expires_at) > Date.now();
+      const existing = stored();
+      if (live(existing)) return existing.token;
+      const fresh = await api("/v1/guest-sessions", { method: "POST", auth: false });
+      const concurrent = stored();
+      if (live(concurrent)) return concurrent.token;
+      localStorage.setItem(sessionKey, JSON.stringify(fresh));
+      return fresh.token;
+    }
+
+    function endpoint(suffix = "") { return "/v1/groups/" + encodeURIComponent(cartId) + suffix; }
+    function inviteKey() { return "bloom-group-invite-" + cartId; }
+    function attemptKey() { return "bloom-group-checkout-" + cartId; }
+
+    async function run(action) {
+      if (busy) return;
+      busy = true;
+      $("status").textContent = "";
+      try { await action(); }
+      catch (error) { $("status").textContent = error.message || "Не удалось выполнить запрос."; }
+      finally { busy = false; }
+    }
+
+    function showInvitation() {
+      const invitation = sessionStorage.getItem(inviteKey());
+      $("copy-invitation").hidden = !invitation;
+      $("copy").hidden = !invitation;
+      if (invitation) {
+        const share = new URL("/group", origin);
+        share.hash = new URLSearchParams({ group: cartId, invite: invitation }).toString();
+        $("invite-link").value = share.href;
+      }
+    }
+
+    function createButton(label, action) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("click", () => run(action));
+      return button;
+    }
+
+    function showCart(next) {
+      cart = next;
+      const creator = cart.role === "creator";
+      const open = cart.status === "open";
+      const sealed = cart.status === "sealed";
+      $("cart").hidden = false;
+      $("create").hidden = true;
+      $("cart-state").textContent = states[cart.status] + " · до " + time.format(new Date(cart.expires_at));
+      $("add-panel").hidden = !open;
+      $("owner-actions").hidden = !(creator && (open || sealed));
+      $("seal").hidden = !open;
+      $("seal").disabled = !cart.lines.length;
+      $("checkout").hidden = !sealed;
+      $("invitation").hidden = !(creator && (open || sealed));
+      $("rotate").disabled = !open;
+      showInvitation();
+      const area = $("lines");
+      area.replaceChildren();
+      for (const entry of cart.lines) {
+        const row = document.createElement("div");
+        row.className = "line";
+        const label = document.createElement("span");
+        const options = entry.line.options;
+        const modifiers = [];
+        if (options.large) modifiers.push("большой");
+        if (options.milk !== "Regular") modifiers.push({ Oat: "овсяное молоко", Coconut: "кокосовое молоко" }[options.milk]);
+        if (options.syrup !== "None") modifiers.push({ Vanilla: "ваниль", Caramel: "карамель" }[options.syrup]);
+        if (options.sugar) modifiers.push("сахар × " + options.sugar);
+        if (options.beans !== "House") modifiers.push({ Brazil: "Бразилия", Ethiopia: "Эфиопия" }[options.beans]);
+        if (options.foam !== "Regular") modifiers.push({ Light: "лёгкая пенка", Extra: "пышная пенка" }[options.foam]);
+        label.textContent = `${entry.line.quantity} × ${entry.name}${modifiers.length ? " · " + modifiers.join(", ") : ""}${entry.available ? "" : " · недоступно"}`;
+        row.append(label);
+        if (open && entry.mine) {
+          const edit = document.createElement("input");
+          edit.type = "number";
+          edit.setAttribute("aria-label", "Количество · " + entry.name);
+          edit.min = 1;
+          edit.max = 99;
+          edit.required = true;
+          edit.value = entry.line.quantity;
+          row.append(edit, createButton("Сохранить", async () => {
+            if (!edit.reportValidity()) return;
+            showCart(await api(endpoint("/lines/" + encodeURIComponent(entry.id)), {
+              method: "PUT", body: { ...entry.line, quantity: Number(edit.value) }
+            }));
+          }), createButton("Убрать", async () => {
+            showCart(await api(endpoint("/lines/" + encodeURIComponent(entry.id)), { method: "DELETE" }));
+          }));
+        }
+        area.append(row);
+      }
+      const amount = cart.lines.reduce((sum, entry) => sum + entry.unit_price * entry.line.quantity, 0);
+      $("estimate").textContent = cart.lines.length ? "Предварительная сумма · " + money.format(amount / 100) : "Пока пусто.";
+      $("tracking").hidden = !cart.order_id;
+    }
+
+    function updateOptions(reset) {
+      const item = menu.get($("product").value);
+      const visible = { size: item?.volume > 0, milk: item?.has_milk, syrup: item?.volume > 0, sugar: item?.volume > 0, beans: item?.allows_beans, foam: item?.has_milk };
+      for (const [field, show] of Object.entries(visible)) {
+        $(`${field}-field`).hidden = !show;
+        if (!show || reset) $(field).selectedIndex = 0;
+      }
+    }
+
+    async function loadMenu() {
+      const selected = $("product").value;
+      const result = await api("/v1/menu", { auth: false });
+      menu = new Map(result.items.filter(item => item.available).map(item => [item.id, item]));
+      $("product").replaceChildren(new Option("Выберите позицию", ""));
+      for (const item of menu.values()) $("product").append(new Option(item.name, item.id));
+      if (menu.has(selected)) $("product").value = selected;
+      updateOptions(false);
+    }
+
+    async function loadSlots() {
+      const result = await api("/v1/slots", { auth: false });
+      const selected = $("slot").value;
+      $("slot").replaceChildren(new Option("Выберите время", ""));
+      for (const slot of result.slots.filter(item => item.remaining > 0)) {
+        $("slot").append(new Option(time.format(new Date(slot.pickup_at)), slot.pickup_at));
+      }
+      if ([...$("slot").options].some(option => option.value === selected)) $("slot").value = selected;
+    }
+
+    function showOrder(order) {
+      $("tracking").hidden = false;
+      $("order-state").textContent = `${orderStates[order.status] || order.status} · ${time.format(new Date(order.pickup_at))} · ${money.format(order.total / 100)}`;
+      $("pickup-code").hidden = !order.pickup_code;
+      $("pickup-code").textContent = order.pickup_code ? "Код выдачи · " + order.pickup_code : "";
+    }
+
+    async function refresh() {
+      showCart(await api(endpoint()));
+      if (cart.status === "open") await loadMenu();
+      if (cart.status === "sealed" && cart.role === "creator") await loadSlots();
+      if (cart.order_id) {
+        sessionStorage.removeItem(attemptKey());
+        showOrder(await api("/v1/orders/" + encodeURIComponent(cart.order_id)));
+      }
+    }
+
+    $("create").addEventListener("click", () => run(async () => {
+      const result = await api("/v1/groups", { method: "POST" });
+      cartId = result.cart.id;
+      incomingInvite = null;
+      history.replaceState(null, "", "#" + new URLSearchParams({ group: cartId }));
+      sessionStorage.setItem(inviteKey(), result.invitation);
+      showCart(result.cart);
+      await loadMenu();
+    }));
+    $("refresh").addEventListener("click", () => run(refresh));
+    $("poll").addEventListener("click", () => run(refresh));
+    $("rotate").addEventListener("click", () => run(async () => {
+      const result = await api(endpoint("/invitation"), { method: "POST" });
+      sessionStorage.setItem(inviteKey(), result.invitation);
+      showCart(result.cart);
+    }));
+    $("revoke").addEventListener("click", () => run(async () => {
+      await api(endpoint("/invitation"), { method: "DELETE" });
+      sessionStorage.removeItem(inviteKey());
+      showInvitation();
+      $("status").textContent = "Ссылка отозвана.";
+    }));
+    $("copy").addEventListener("click", () => run(async () => {
+      $("invite-link").select();
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText($("invite-link").value);
+        $("status").textContent = "Ссылка скопирована.";
+      }
+    }));
+    $("product").addEventListener("change", () => updateOptions(true));
+    $("add-form").addEventListener("submit", event => {
+      event.preventDefault();
+      run(async () => {
+        showCart(await api(endpoint("/lines"), { method: "POST", body: {
+          product_id: $("product").value, quantity: Number($("quantity").value), options: {
+            large: $("size").value === "true", milk: $("milk").value, syrup: $("syrup").value,
+            sugar: Number($("sugar").value), beans: $("beans").value, foam: $("foam").value
+          }
+        } }));
+      });
+    });
+    $("seal").addEventListener("click", () => run(async () => {
+      showCart(await api(endpoint("/seal"), { method: "POST", body: { version: cart.version } }));
+      await loadSlots();
+    }));
+    $("reopen").addEventListener("click", () => run(async () => {
+      showCart(await api(endpoint("/reopen"), { method: "POST", body: { version: cart.version } }));
+      await loadMenu();
+    }));
+    $("checkout").addEventListener("submit", event => {
+      event.preventDefault();
+      run(async () => {
+        const body = { version: cart.version, pickup_at: $("slot").value };
+        const previous = JSON.parse(sessionStorage.getItem(attemptKey()) || "null");
+        const unchanged = previous?.body.version === body.version && previous.body.pickup_at === body.pickup_at;
+        const attempt = unchanged ? previous : { key: makeKey(), body };
+        sessionStorage.setItem(attemptKey(), JSON.stringify(attempt));
+        try { showOrder(await api(endpoint("/checkout"), { method: "POST", ...attempt })); }
+        catch (error) {
+          if (error.status && error.status < 500) sessionStorage.removeItem(attemptKey());
+          throw error;
+        }
+        await refresh();
+      });
+    });
+    if (cartId) {
+      $("create").hidden = true;
+      run(refresh);
+    }
+  </script>
+</body>
+</html>

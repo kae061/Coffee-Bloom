@@ -189,7 +189,9 @@ internal fun MenuScreen(
     onCafeMap: () -> Unit,
     onClub: () -> Unit,
     onOnboarding: () -> Unit,
-    onTables: () -> Unit
+    onTables: () -> Unit,
+    usualDrink: CartLine?,
+    onOrderUsual: () -> Unit
 ) {
     val grid = rememberLazyGridState()
     val chips = rememberLazyListState()
@@ -253,6 +255,10 @@ internal fun MenuScreen(
                             color = MutedText, fontSize = 18.sp)
                         Text("Проголодались?", color = TextColor, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 34.sp)
                         Spacer(Modifier.height(16.dp))
+                        if (usualDrink != null) {
+                            UsualDrinkCard(usualDrink, onOrderUsual)
+                            Spacer(Modifier.height(16.dp))
+                        }
                         WeatherRecommendation(weather, onProduct)
                         TextButton(onCafeMap) { Text("Карта кофеен Бишкека →") }
                     }
@@ -372,10 +378,15 @@ private fun CatalogCardDetails(product: Product, modifier: Modifier, onClick: ()
 @Composable
 internal fun SearchScreen(onClose: () -> Unit, onProduct: (Product) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
+    var preferences by rememberSaveable(stateSaver = MenuPreferences.saver) { mutableStateOf(MenuPreferences()) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     val terms = query.trim().split(Regex("[\\s\\p{Pd}]+")).filter(String::isNotEmpty)
-    val results = if (terms.isEmpty()) emptyList() else products.filter { product ->
-        terms.all { term -> "${product.name} ${product.description}".contains(term, ignoreCase = true) }
+    val searching = terms.isNotEmpty() || preferences.count > 0
+    val results = if (!searching) emptyList() else products.filter { product ->
+        preferences.matches(product) &&
+            terms.all { term -> "${product.name} ${product.description}".contains(term, ignoreCase = true) }
     }
     Column(Modifier.bloomSheet().imePadding()) {
         SheetHeader("Поиск по меню", onClose)
@@ -389,11 +400,37 @@ internal fun SearchScreen(onClose: () -> Unit, onProduct: (Product) -> Unit) {
             colors = TextFieldDefaults.colors(focusedContainerColor = PanelColor, unfocusedContainerColor = PanelColor,
                 focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                 unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent))
-        if (results.isEmpty()) {
-            Text(if (terms.isEmpty()) "Начните вводить название блюда" else "Ничего не найдено",
-                Modifier.fillMaxWidth().padding(top = 28.dp), color = MutedText, textAlign = TextAlign.Center)
-        } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
+            item("search-filters") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    OptionChip(
+                        label = if (preferences.count > 0) "Фильтры · ${preferences.count}" else "Фильтры",
+                        selected = showFilters || preferences.count > 0
+                    ) {
+                        showFilters = !showFilters
+                        keyboard?.hide()
+                    }
+                    if (showFilters) {
+                        Column(Modifier.fillMaxWidth().padding(top = 8.dp)
+                            .background(PanelColor, RoundedCornerShape(16.dp)).padding(16.dp)) {
+                            MenuPreferenceFields(preferences) { preferences = it }
+                            if (preferences.count > 0) {
+                                TextButton({ preferences = MenuPreferences() }) { Text("Сбросить фильтры") }
+                            }
+                        }
+                    }
+                }
+            }
+            if (results.isEmpty()) item("search-empty") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (searching) "Ничего не найдено" else "Введите название блюда или выберите фильтры",
+                        color = MutedText, textAlign = TextAlign.Center)
+                    if (searching) {
+                        TextButton({ query = ""; preferences = MenuPreferences() }) { Text("Сбросить поиск") }
+                    }
+                }
+            } else {
                 items(results, key = Product::id, contentType = { "search-product" }) { CatalogRow(listOf(it), onProduct) }
             }
         }
@@ -404,7 +441,8 @@ internal fun SearchScreen(onClose: () -> Unit, onProduct: (Product) -> Unit) {
 @Composable
 internal fun ProductScreen(
     product: Product, cart: List<CartLine>, onBack: () -> Unit, onCart: () -> Unit,
-    onAdjust: (String, Int) -> Unit, onAdd: (CartLine) -> Unit
+    onAdjust: (String, Int) -> Unit, onAdd: (CartLine) -> Unit,
+    usualDrink: CartLine?, onSaveUsual: (CartLine) -> Unit
 ) {
     var large by rememberSaveable { mutableStateOf(false) }
     var milk by rememberSaveable { mutableStateOf(Milk.Regular) }
@@ -461,6 +499,11 @@ internal fun ProductScreen(
             }
         }
         val cartQuantity = cart.firstOrNull { it.key == selection.key }?.quantity ?: 0
+        if (product.isDrink) {
+            TextButton({ onSaveUsual(selection) }, Modifier.align(Alignment.CenterHorizontally)) {
+                Text(if (usualDrink?.key == selection.key) "Убрать из «Мой обычный»" else "Сохранить как «Мой обычный»")
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (cartQuantity > 0) {

@@ -4,3 +4,6 @@
 **/build/
 local.properties
 *.iml
+backend/.venv/
+backend/__pycache__/
+backend/pilot.sqlite3*

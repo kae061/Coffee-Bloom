@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Подарок · Coffee Bloom</title>
+  <style>
+    :root { color-scheme: dark; background: #19231d; color: #f8fcf7; font: 16px system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { max-width: 42rem; margin: auto; padding: 1rem; }
+    a { color: #b6e994; }
+    section, details { background: #222e28; border-radius: 1.5rem; margin: 1rem 0; padding: 1rem; }
+    h1 { margin-block: .5rem; }
+    h2 { margin-block-start: 0; font-size: 1.25rem; }
+    label { display: block; margin-bottom: .35rem; }
+    button, input, select { font: inherit; min-height: 2.75rem; padding: .5rem .75rem; }
+    button { border: 0; border-radius: 1.5rem; background: #8ccd6e; color: #19231d; cursor: pointer; }
+    input, select { width: 100%; border: 1px solid #41534a; border-radius: 1rem; background: #27332f; }
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #ffc84e; outline-offset: 2px; }
+    .muted, #status { color: #bcd0c3; }
+    #status { min-height: 1.5rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/order">Coffee Bloom</a>
+    <h1>Подарок от кофейни</h1>
+  </header>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="recipient">
+    <h2>Получить подарок</h2>
+    <p class="muted">Передайте свой код бариста. Откройте выданную ссылку в том же браузере.</p>
+    <button id="recipient-code" type="button">Показать мой код</button>
+    <div id="recipient-result" hidden>
+      <p><label for="code-value">Код получателя</label><input id="code-value" readonly></p>
+      <p id="code-expiry" class="muted"></p>
+      <button id="copy-code" type="button">Скопировать код</button>
+    </div>
+  </section>
+  <section id="gift" hidden>
+    <h2 id="product-name"></h2>
+    <p id="gift-state" class="muted"></p>
+    <button id="claim" type="button" hidden>Принять подарок</button>
+    <form id="redeem" hidden>
+      <p><label for="slot">Время самовывоза</label><select id="slot" required></select></p>
+      <button type="submit">Оформить самовывоз</button>
+    </form>
+    <button id="refresh" type="button">Обновить</button>
+  </section>
+  <section id="tracking" hidden>
+    <h2>Заказ на самовывоз</h2>
+    <p id="order-state"></p>
+    <p id="pickup-code" hidden></p>
+  </section>
+  <details id="staff">
+    <summary>Выдать подарок · для бариста</summary>
+    <form id="issue">
+      <p><label for="staff-token">Служебный токен</label><input id="staff-token" type="password" autocomplete="off" required></p>
+      <p><label for="staff-recipient">Код получателя</label><input id="staff-recipient" pattern="[A-Za-z0-9_\-]{43}" autocomplete="off" spellcheck="false" required></p>
+      <p><label for="product">Позиция меню</label><select id="product" required></select></p>
+      <button type="submit">Выпустить подарок</button>
+    </form>
+    <div id="issue-result" hidden>
+      <p><label for="gift-link">Ссылка для получателя</label><input id="gift-link" readonly></p>
+      <p id="gift-expiry" class="muted"></p>
+      <button id="copy-link" type="button">Скопировать ссылку</button>
+    </div>
+  </details>
+  <script type="module">
+    const $ = id => document.getElementById(id);
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    const giftLink = fragment.get("gift");
+    const sessionKey = "bloom-social-session";
+    const errors = {
+      invalid_session: "Токен недействителен или срок сессии истёк.",
+      gift_not_found: "Подарок недоступен. Откройте ссылку в браузере, где получили код получателя.",
+      gift_recipient_not_found: "Код получателя не найден.",
+      gift_claim_required: "Сначала примите подарок.",
+      gift_expired: "Срок подарка истёк.",
+      gift_already_redeemed: "Подарок уже использован. Обновите заказ.",
+      idempotency_conflict: "Этот ключ уже использован для другого подарка.",
+      product_unavailable: "Позиция сейчас недоступна.",
+      slot_unavailable: "Слот истёк. Обновите список и выберите другое время.",
+      slot_full: "Слот уже заполнен. Обновите список и выберите другое время."
+    };
+    const giftStates = { offered: "Доступен", claimed: "Принят", redeemed: "Оформлен", expired: "Срок действия истёк" };
+    const orderStates = { pending: "Ожидает подтверждения", accepted: "Принят", preparing: "Готовится", ready: "Готов", issued: "Выдан", rejected: "Отклонён", cancelled: "Отменён", expired: "Истёк" };
+    const time = new Intl.DateTimeFormat("ru-KG", { timeZone: "Asia/Bishkek", dateStyle: "short", timeStyle: "short" });
+    let busy = false;
+
+    function makeKey() {
+      return Array.from(crypto.getRandomValues(new Uint8Array(16)), part => part.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function api(path, { method = "GET", body, auth = true, key, staffToken } = {}) {
+      const headers = {};
+      if (staffToken) headers.Authorization = "Bearer " + staffToken;
+      else if (auth) headers.Authorization = "Bearer " + await guestToken();
+      if (giftLink && path.startsWith("/v1/gifts/")) headers["X-Gift-Link"] = giftLink;
+      if (key) headers["Idempotency-Key"] = key;
+      if (body) headers["Content-Type"] = "application/json";
+      const response = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : null });
+      const data = await response.json();
+      if (!response.ok) {
+        const failure = new Error(errors[data.detail] || "Запрос не выполнен. Проверьте поля и подключение.");
+        failure.status = response.status;
+        throw failure;
+      }
+      return data;
+    }
+
+    async function guestToken() {
+      const stored = () => JSON.parse(localStorage.getItem(sessionKey) || "null");
+      const live = session => session && Date.parse(session.expires_at) > Date.now();
+      const existing = stored();
+      if (live(existing)) return existing.token;
+      const fresh = await api("/v1/guest-sessions", { method: "POST", auth: false });
+      const concurrent = stored();
+      if (live(concurrent)) return concurrent.token;
+      localStorage.setItem(sessionKey, JSON.stringify(fresh));
+      return fresh.token;
+    }
+
+    async function run(action) {
+      if (busy) return;
+      busy = true;
+      $("status").textContent = "";
+      try { await action(); }
+      catch (error) { $("status").textContent = error.message || "Не удалось выполнить запрос."; }
+      finally { busy = false; }
+    }
+
+    async function copyInput(id) {
+      $(id).select();
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText($(id).value);
+        $("status").textContent = "Скопировано.";
+      }
+    }
+
+    async function loadMenu() {
+      const selected = $("product").value;
+      const result = await api("/v1/menu", { auth: false });
+      $("product").replaceChildren(new Option("Выберите позицию", ""));
+      for (const item of result.items.filter(item => item.available)) $("product").append(new Option(item.name, item.id));
+      if ([...$("product").options].some(option => option.value === selected)) $("product").value = selected;
+    }
+
+    async function loadSlots() {
+      const selected = $("slot").value;
+      const result = await api("/v1/slots", { auth: false });
+      $("slot").replaceChildren(new Option("Выберите время", ""));
+      for (const slot of result.slots.filter(item => item.remaining > 0)) {
+        $("slot").append(new Option(time.format(new Date(slot.pickup_at)), slot.pickup_at));
+      }
+      if ([...$("slot").options].some(option => option.value === selected)) $("slot").value = selected;
+    }
+
+    async function showGift(gift) {
+      $("gift").hidden = false;
+      $("product-name").textContent = gift.product_name;
+      $("gift-state").textContent = giftStates[gift.status] + " · до " + time.format(new Date(gift.expires_at));
+      $("claim").hidden = gift.status !== "offered";
+      $("redeem").hidden = gift.status !== "claimed";
+      if (gift.status === "claimed") await loadSlots();
+      if (gift.order_id) {
+        sessionStorage.removeItem("bloom-gift-redeem-" + giftLink);
+        const order = await api("/v1/orders/" + encodeURIComponent(gift.order_id));
+        $("tracking").hidden = false;
+        $("order-state").textContent = `${orderStates[order.status] || order.status} · ${time.format(new Date(order.pickup_at))} · подарок кофейни`;
+        $("pickup-code").hidden = !order.pickup_code;
+        $("pickup-code").textContent = order.pickup_code ? "Код выдачи · " + order.pickup_code : "";
+      }
+    }
+
+    async function refresh() { await showGift(await api("/v1/gifts/offer")); }
+
+    $("recipient-code").addEventListener("click", () => run(async () => {
+      const result = await api("/v1/gift-recipient", { method: "POST" });
+      $("recipient-result").hidden = false;
+      $("code-value").value = result.code;
+      $("code-expiry").textContent = "Действует до " + time.format(new Date(result.expires_at));
+    }));
+    $("copy-code").addEventListener("click", () => run(() => copyInput("code-value")));
+    $("copy-link").addEventListener("click", () => run(() => copyInput("gift-link")));
+    $("staff").addEventListener("toggle", () => {
+      if ($("staff").open) run(loadMenu);
+    });
+    $("issue").addEventListener("submit", event => {
+      event.preventDefault();
+      run(async () => {
+        const body = { product_id: $("product").value, recipient_code: $("staff-recipient").value.trim() };
+        const storageKey = "bloom-gift-issue";
+        const previous = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+        if (previous && JSON.stringify(previous.body) !== JSON.stringify(body)) {
+          throw new Error("Исход предыдущего выпуска неизвестен. Повторите запрос с прежним кодом и позицией.");
+        }
+        const attempt = previous || { key: makeKey(), body };
+        sessionStorage.setItem(storageKey, JSON.stringify(attempt));
+        let gift;
+        try { gift = await api("/v1/staff/gifts", { method: "POST", staffToken: $("staff-token").value.trim(), auth: false, ...attempt }); }
+        catch (error) {
+          if (error.status && error.status < 500) sessionStorage.removeItem(storageKey);
+          throw error;
+        }
+        sessionStorage.removeItem(storageKey);
+        const share = new URL("/gift", location.origin);
+        share.hash = new URLSearchParams({ gift: gift.gift_token }).toString();
+        $("gift-link").value = share.href;
+        $("gift-expiry").textContent = "Действует до " + time.format(new Date(gift.expires_at));
+        $("issue-result").hidden = false;
+      });
+    });
+    $("claim").addEventListener("click", () => run(async () => {
+      await showGift(await api("/v1/gifts/claim", { method: "POST" }));
+    }));
+    $("redeem").addEventListener("submit", event => {
+      event.preventDefault();
+      run(async () => {
+        const storageKey = "bloom-gift-redeem-" + giftLink;
+        const body = { pickup_at: $("slot").value };
+        const previous = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+        const attempt = previous?.body.pickup_at === body.pickup_at ? previous : { key: makeKey(), body };
+        sessionStorage.setItem(storageKey, JSON.stringify(attempt));
+        try { await api("/v1/gifts/redeem", { method: "POST", ...attempt }); }
+        catch (error) {
+          if (error.status && error.status < 500) sessionStorage.removeItem(storageKey);
+          throw error;
+        }
+        await refresh();
+      });
+    });
+    $("refresh").addEventListener("click", () => run(refresh));
+    if (giftLink) {
+      $("recipient").hidden = true;
+      $("staff").hidden = true;
+      run(refresh);
+    }
+  </script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 package kg.coffeebloom.app
 
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -30,31 +31,56 @@ import kotlinx.serialization.json.Json
 
 class BloomApplication : Application() {
     internal val store by lazy { BloomStore(this) }
+    internal val pilotOrders by lazy { PilotOrderClient(this) }
 }
 
 class MainActivity : ComponentActivity() {
+    private var pendingWidgetIntent by mutableStateOf<Intent?>(null)
+
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingWidgetIntent = if (savedInstanceState == null) intent else savedInstanceState.getParcelable("bloom_widget_intent")
         val bars = SystemBarStyle.dark(BackgroundColor.toArgb())
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
-        val store = (application as BloomApplication).store
+        val bloom = application as BloomApplication
+        val store = bloom.store
         setContent {
+            SideEffect {
+                val alternative = store.designMode == UiDesignMode.EditorialAlt
+                val style = if (alternative) SystemBarStyle.light(AltStyle.Canvas.toArgb(), AltStyle.Canvas.toArgb())
+                    else SystemBarStyle.dark(BackgroundColor.toArgb())
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
             MaterialTheme(colorScheme = bloomColors) {
-                BloomRoot(store)
+                BloomRoot(store, bloom.pilotOrders, pendingWidgetIntent) { handled ->
+                    if (pendingWidgetIntent === handled) pendingWidgetIntent = null
+                }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingWidgetIntent = intent
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putParcelable("bloom_widget_intent", pendingWidgetIntent)
+    }
 }
 
-private enum class Screen { Menu, Search, Cart, Orders, Profile, ProfileInfo, SignIn, Product, Checkout, Order, Location, CafeMap, Tables, Scan, Club, Story, Onboarding }
+private enum class Screen { Menu, Search, Cart, Orders, Profile, ProfileInfo, SignIn, Product, Checkout, Order, Pilot, Location, CafeMap, Tables, Scan, Club, Favorites, Story, Onboarding }
 
 @Composable
-private fun BloomRoot(store: BloomStore) {
+private fun BloomRoot(store: BloomStore, pilotOrders: PilotOrderClient, widgetIntent: Intent?, onWidgetHandled: (Intent) -> Unit) {
     val context = LocalContext.current.applicationContext
     LaunchedEffect(context) { preloadCatalogPhotos(context) }
     Surface(Modifier.fillMaxSize(), color = BackgroundColor) {
         if (store.loaded) {
-            BloomNavigation(store)
+            BloomNavigation(store, pilotOrders, widgetIntent, onWidgetHandled)
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(32.dp))
@@ -64,10 +90,17 @@ private fun BloomRoot(store: BloomStore) {
 }
 
 @Composable
-private fun BloomNavigation(store: BloomStore) {
+private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, widgetIntent: Intent?, onWidgetHandled: (Intent) -> Unit) {
+    val context = LocalContext.current
     var screen by rememberSaveable { mutableStateOf(if (store.data.onboardingSeen) Screen.Menu else Screen.Onboarding) }
     var productOrigin by rememberSaveable { mutableStateOf(Screen.Menu) }
     var cartOrigin by rememberSaveable { mutableStateOf(Screen.Menu) }
+    var pilotOrigin by rememberSaveable { mutableStateOf(Screen.Cart) }
+    var pilotTracked by remember { mutableStateOf(pilotOrders.hasPendingOrder()) }
+    DisposableEffect(pilotOrders) {
+        val stop = pilotOrders.observeOrderChanges { pilotTracked = pilotOrders.hasPendingOrder() }
+        onDispose(stop)
+    }
     var locationOrigin by rememberSaveable { mutableStateOf(Screen.Menu) }
     var mapOrigin by rememberSaveable { mutableStateOf(Screen.Menu) }
     var orderOrigin by rememberSaveable { mutableStateOf(Screen.Orders) }
@@ -89,6 +122,7 @@ private fun BloomNavigation(store: BloomStore) {
     var guestModeSelected by rememberSaveable { mutableStateOf(false) }
     val phone = store.data.phone
     val signedIn = store.data.customer != null
+    val alternative = store.designMode == UiDesignMode.EditorialAlt && screen != Screen.Onboarding
     val customer = store.data.customer ?: Customer(cart = guestCart, table = guestTable)
     val activeOrder = remember(customer.orders) { customer.orders.firstOrNull { !it.completed } }
     val tabsState = rememberSaveableStateHolder()
@@ -123,6 +157,7 @@ private fun BloomNavigation(store: BloomStore) {
     }
     fun openProduct(product: Product) {
         tabsState.removeState("product")
+        tabsState.removeState("alt-product-${product.id}")
         productId = product.id
         productOrigin = screen
         screen = Screen.Product
@@ -130,6 +165,31 @@ private fun BloomNavigation(store: BloomStore) {
     fun openCart() {
         cartOrigin = screen
         screen = Screen.Cart
+    }
+    fun orderUsualDrink() {
+        val usual = store.usualDrink ?: return
+        addToCart(usual.copy(quantity = 1))
+        if (screen != Screen.Cart) openCart()
+    }
+    LaunchedEffect(widgetIntent) {
+        val incoming = widgetIntent ?: return@LaunchedEffect
+        if (UsualDrinkWidget.consume(context, incoming, store)) {
+            if (screen != Screen.Cart) screen = Screen.Menu
+            orderUsualDrink()
+        } else if (screen != Screen.Pilot &&
+            incoming.getStringExtra(PILOT_NOTIFICATION_ORDER)?.let(pilotOrders::isTrackedOrder) == true) {
+            pilotOrigin = screen
+            screen = Screen.Pilot
+        }
+        onWidgetHandled(incoming)
+    }
+    fun openPilot() {
+        pilotOrigin = screen
+        screen = Screen.Pilot
+    }
+    fun pilotOrderPlaced(orderedCart: List<CartLine>, orderedComment: String) {
+        val currentCart = store.data.customer?.cart ?: guestCart
+        if (currentCart == orderedCart && cartComment.trim() == orderedComment.trim()) clearCart()
     }
     fun openLocation() {
         locationOrigin = screen
@@ -172,6 +232,10 @@ private fun BloomNavigation(store: BloomStore) {
         screen = when (screen) {
             Screen.Product -> productOrigin
             Screen.Cart -> cartOrigin
+            Screen.Pilot -> {
+                pilotTracked = pilotOrders.hasPendingOrder()
+                pilotOrigin
+            }
             Screen.Location -> locationOrigin
             Screen.CafeMap -> mapOrigin
             Screen.ProfileInfo -> profileInfoOrigin
@@ -188,6 +252,7 @@ private fun BloomNavigation(store: BloomStore) {
             Screen.Tables -> tablesOrigin
             Screen.Scan -> Screen.Tables
             Screen.Club -> clubOrigin
+            Screen.Favorites -> Screen.Menu
             Screen.Orders -> Screen.Profile
             else -> Screen.Menu
         }
@@ -199,10 +264,11 @@ private fun BloomNavigation(store: BloomStore) {
     }
 
     val sheet = screen in setOf(Screen.Search, Screen.Cart, Screen.SignIn, Screen.Product, Screen.Checkout,
-        Screen.ProfileInfo, Screen.Order, Screen.Orders, Screen.Tables, Screen.Club)
-    val entrance = remember(screen) { Animatable(0f) }
+        Screen.ProfileInfo, Screen.Order, Screen.Pilot, Screen.Orders, Screen.Tables, Screen.Club)
+    val entrance = remember(screen, alternative) { Animatable(0f) }
     LaunchedEffect(entrance) {
-        entrance.animateTo(1f, tween(if (sheet) 280 else 220, easing = FastOutSlowInEasing))
+        if (alternative) entrance.animateTo(1f, altSpring())
+        else entrance.animateTo(1f, tween(if (sheet) 280 else 220, easing = FastOutSlowInEasing))
     }
 
     val showNotices = screen != Screen.Cart
@@ -211,19 +277,20 @@ private fun BloomNavigation(store: BloomStore) {
     }
     BackHandler(screen != Screen.Menu) { goBack() }
     Scaffold(
-        containerColor = BackgroundColor,
+        containerColor = if (alternative) AltStyle.Canvas else BackgroundColor,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { if (showNotices) SnackbarHost(snack) },
         bottomBar = {
-            if (screen == Screen.Menu && (customer.cart.isNotEmpty() || activeOrder != null)) {
-                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center) {
+            if (!alternative && screen == Screen.Menu && (customer.cart.isNotEmpty() || activeOrder != null || pilotTracked)) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
                     val button = Modifier.widthIn(max = 576.dp).fillMaxWidth().height(56.dp)
                     if (customer.cart.isNotEmpty()) {
                         PrimaryButton("Корзина · ${som(customer.cart.sumOf(CartLine::price))}", button, onClick = ::openCart)
                     } else if (activeOrder != null) {
                         PrimaryButton("Заказ #${activeOrder.number}", button) { openOrder(activeOrder, Screen.Menu) }
                     }
+                    if (pilotTracked) TextButton(::openPilot) { Text("Заказ в кофейне") }
                 }
             }
         }
@@ -234,7 +301,61 @@ private fun BloomNavigation(store: BloomStore) {
                 translationY = (if (sheet) 64.dp else 16.dp).toPx() * remaining
                 alpha = 1f - .32f * remaining
             }) {
-                when (screen) {
+                val renderScreen: @Composable () -> Unit = {
+                when {
+                    screen == Screen.Pilot -> PilotOrderScreen(
+                        pilotOrders, alternative, customer.cart, cartComment, ::goBack, ::pilotOrderPlaced
+                    )
+                    alternative && screen == Screen.Menu -> tabsState.SaveableStateProvider("alt-menu") {
+                        val home: @Composable () -> Unit = {
+                            AltHomeScreen(store, customer, ::openProduct,
+                                { screen = Screen.Search }, ::openLocation, { screen = Screen.Profile }, ::openCart,
+                                { setTable(null) }, ::orderUsualDrink)
+                        }
+                        if (pilotTracked) PilotOrderLink("Заказ в кофейне", ::openPilot, home)
+                        else home()
+                    }
+                    alternative && screen == Screen.Search -> tabsState.SaveableStateProvider("alt-search") {
+                        AltSearchScreen(store, customer, ::goBack, ::openProduct, ::openMap, { setTable(null) })
+                    }
+                    alternative && screen == Screen.Product -> {
+                        productById[productId]?.let { product ->
+                            tabsState.SaveableStateProvider("alt-product-${product.id}") {
+                                AltCustomizerScreen(product, ::goBack, ::addToCart, ::openCart,
+                                    store.usualDrink, store::toggleUsualDrink)
+                            }
+                        }
+                    }
+                    alternative && screen == Screen.Cart -> tabsState.SaveableStateProvider("alt-cart") {
+                        PilotOrderLink("Заказ в пилотной кофейне", ::openPilot) {
+                            AltCartScreen(customer, cartComment, { cartComment = it }, ::goBack, { screen = Screen.Menu },
+                                ::openLocation, ::clearCart, ::adjustCart) {
+                                if (signedIn) screen = Screen.Checkout else requestSignIn(Screen.Checkout)
+                            }
+                        }
+                    }
+                    alternative && screen == Screen.Checkout -> tabsState.SaveableStateProvider("alt-checkout") {
+                        AltCheckoutScreen(customer, ::goBack, { cardDialog = true }, ::openLocation) { time, payment, cup, points ->
+                            val order = store.placeOrder(time, payment, cup, points, cartComment)
+                            if (order == null) notice("Проверьте время и способ оплаты") else {
+                                cartComment = ""
+                                tabsState.removeState("alt-checkout")
+                                openOrder(order, Screen.Orders)
+                            }
+                        }
+                    }
+                    alternative && screen == Screen.Profile -> AltProfileScreen(customer, phone,
+                        { requestSignIn(Screen.Profile) }, { name -> store.editCustomer { it.copy(name = name) } },
+                        { screen = Screen.Orders }, { tablesFrom(Screen.Profile) }, { cardDialog = true }, ::openClub,
+                        ::openLocation, ::openInfo, { store.signOut() }, store::toggleDesign)
+                    alternative && screen == Screen.Orders -> PilotOrderLink("Заказ в пилотной кофейне", ::openPilot) {
+                        AltOrdersScreen(customer, signedIn, { openOrder(it, Screen.Orders) }, { screen = Screen.Menu },
+                            { requestSignIn(Screen.Orders) })
+                    }
+                    alternative && screen == Screen.Favorites -> AltFavoritesScreen(store, customer, ::openProduct, ::openClub, { screen = Screen.Menu })
+                    alternative && screen == Screen.CafeMap -> AltNearbyScreen(::goBack, ::notice)
+                    else -> MaterialTheme(colorScheme = bloomColors) {
+                    when (screen) {
                     Screen.Menu -> tabsState.SaveableStateProvider("menu") {
                         MenuScreen(
                             table = customer.table,
@@ -245,18 +366,24 @@ private fun BloomNavigation(store: BloomStore) {
                             onCafeMap = ::openMap,
                             onClub = { screen = Screen.Story },
                             onOnboarding = ::openOnboarding,
-                            onTables = { tablesFrom(Screen.Menu) }
+                            onTables = { tablesFrom(Screen.Menu) },
+                            usualDrink = store.usualDrink,
+                            onOrderUsual = ::orderUsualDrink
                         )
                     }
                     Screen.Search -> tabsState.SaveableStateProvider("search") { SearchScreen(::goBack, ::openProduct) }
                     Screen.Cart -> tabsState.SaveableStateProvider("cart") {
-                        CartScreen(customer, cartComment, { cartComment = it }, ::goBack, { screen = Screen.Menu },
-                            ::openLocation, { openInfo(ProfileSection.Promo) }, ::clearCart, ::adjustCart) {
-                            if (signedIn) screen = Screen.Checkout else requestSignIn(Screen.Checkout)
+                        PilotOrderLink("Заказ в пилотной кофейне", ::openPilot) {
+                            CartScreen(customer, cartComment, { cartComment = it }, ::goBack, { screen = Screen.Menu },
+                                ::openLocation, { openInfo(ProfileSection.Promo) }, ::clearCart, ::adjustCart) {
+                                if (signedIn) screen = Screen.Checkout else requestSignIn(Screen.Checkout)
+                            }
                         }
                     }
                     Screen.Orders -> tabsState.SaveableStateProvider("orders") {
-                        OrdersScreen(customer.orders, { openOrder(it, Screen.Orders) }, { screen = Screen.Menu }, ::goBack)
+                        PilotOrderLink("Заказ в пилотной кофейне", ::openPilot) {
+                            OrdersScreen(customer.orders, { openOrder(it, Screen.Orders) }, { screen = Screen.Menu }, ::goBack)
+                        }
                     }
                     Screen.Profile -> ProfileScreen(customer, phone, ::goBack, { requestSignIn(Screen.Profile) },
                         { name -> store.editCustomer { it.copy(name = name) } }, { cardDialog = true },
@@ -283,7 +410,8 @@ private fun BloomNavigation(store: BloomStore) {
                             PageHeader("Позиция недоступна", ::goBack)
                         } else {
                             tabsState.SaveableStateProvider("product") {
-                                ProductScreen(product, customer.cart, ::goBack, ::openCart, ::adjustCart, ::addToCart)
+                                ProductScreen(product, customer.cart, ::goBack, ::openCart, ::adjustCart, ::addToCart,
+                                    store.usualDrink, store::toggleUsualDrink)
                             }
                         }
                     }
@@ -316,6 +444,7 @@ private fun BloomNavigation(store: BloomStore) {
                             }, { store.simulateReady(order.id) })
                         }
                     }
+                    Screen.Pilot -> Unit
                     Screen.Location -> LocationScreen(customer.table, ::goBack, {
                         setTable(null)
                         goBack()
@@ -330,12 +459,43 @@ private fun BloomNavigation(store: BloomStore) {
                         screen = if (tablesOrigin == Screen.Location) locationOrigin else tablesOrigin
                         notice("Следующий заказ · стол №$table")
                     }
-                    Screen.Club -> ClubScreen(store, customer, ::goBack, {
+                    Screen.Club, Screen.Favorites -> ClubScreen(store, customer, ::goBack, {
                         if (signedIn) cardDialog = true else requestSignIn(Screen.Club)
                     }, ::notice)
                     Screen.Story -> LoyaltyStory(::goBack, ::openClub)
                     Screen.Onboarding -> OnboardingStory(customer.welcomeCupSteps,
                         { finishOnboarding(onboardingOrigin) }, { finishOnboarding(Screen.Menu) })
+                }
+                }
+                }
+                }
+                if (alternative) {
+                    val tab = when (screen) {
+                        Screen.Menu -> AltTab.Home
+                        Screen.CafeMap -> AltTab.Nearby
+                        Screen.Orders -> AltTab.Orders
+                        Screen.Favorites -> AltTab.Favorites
+                        Screen.Profile -> AltTab.Profile
+                        else -> null
+                    }
+                    AltBloomShell(tab, customer, activeOrder, { selected ->
+                        screen = when (selected) {
+                            AltTab.Home -> Screen.Menu
+                            AltTab.Nearby -> { mapOrigin = Screen.Menu; Screen.CafeMap }
+                            AltTab.Orders -> Screen.Orders
+                            AltTab.Favorites -> Screen.Favorites
+                            AltTab.Profile -> Screen.Profile
+                        }
+                    }, ::openCart, { openOrder(it, screen) }, store::toggleDesign, renderScreen)
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        if (screen == Screen.Menu || screen == Screen.Profile) {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
+                                DesignModeSwitch(false, store::toggleDesign)
+                            }
+                        }
+                        Box(Modifier.weight(1f)) { renderScreen() }
+                    }
                 }
             }
         }
