@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,7 +25,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object AltStyle {
-    val Canvas = Color(0xFFF6F5F0)
+    val Canvas = Color(0xFFF5F3ED)
     val Surface = Color(0xFFFFFFFF)
     val Emerald = Color(0xFF083B32)
     val Sage = Color(0xFFA3BE7A)
@@ -32,10 +33,15 @@ internal object AltStyle {
     val Muted = Color(0xFF5A6A62)
     val Well = Color(0xFFECEEE8)
     val Gold = Color(0xFF996612)
+    val Cream = Color(0xFFEDE5D6)
+    val Hairline = Color(0xFFD8DED5)
     val Radius = RoundedCornerShape(24.dp)
     val colors = lightColorScheme(primary = Emerald, onPrimary = Surface, background = Canvas,
         onBackground = Ink, surface = Surface, onSurface = Ink, surfaceVariant = Well,
-        onSurfaceVariant = Muted, secondaryContainer = Sage, onSecondaryContainer = Emerald)
+        onSurfaceVariant = Muted, secondary = Emerald, onSecondary = Surface,
+        secondaryContainer = Sage, onSecondaryContainer = Emerald,
+        surfaceContainer = Canvas, surfaceContainerHigh = Well,
+        outline = Muted, outlineVariant = Hairline)
 }
 
 internal fun Modifier.semanticsSelected(value: Boolean) = semantics { selected = value }
@@ -101,7 +107,9 @@ internal fun AltButton(text: String, modifier: Modifier = Modifier, onClick: () 
 
 @Composable
 internal fun AltChip(text: String, selected: Boolean = false, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).background(if(selected) AltStyle.Emerald else AltStyle.Surface)
+    val background by androidx.compose.animation.animateColorAsState(
+        if (selected) AltStyle.Emerald else AltStyle.Surface, label = "chip surface")
+    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).background(background)
         .altTap(selected = selected, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment=Alignment.Center) {
         Text(text, color=if(selected) Color.White else AltStyle.Ink, fontSize=14.sp)
     }
@@ -112,7 +120,7 @@ internal fun DesignModeSwitch(alternative: Boolean, onClick: () -> Unit) {
     Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
         .background(if (alternative) AltStyle.Well else RaisedColor).altTap(onClick=onClick)
         .padding(horizontal=16.dp, vertical=12.dp)) {
-        Text(if(alternative) "UI: Референс ⇄ Классика" else "UI: Классика ⇄ Референс",
+        Text(if(alternative) "Оформление: Bloom · сменить" else "Оформление: классическое · сменить",
             color=if(alternative) AltStyle.Emerald else TextColor, fontSize=14.sp, fontWeight=FontWeight.Medium)
     }
 }

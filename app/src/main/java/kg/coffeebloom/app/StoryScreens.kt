@@ -131,11 +131,12 @@ private fun BloomStory(
 
 @Composable
 internal fun WelcomeCupProgress(steps: Int) {
+    val palette = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             repeat(WELCOME_CUP_STEPS) { position ->
                 Box(Modifier.weight(1f).height(8.dp)
-                    .background(if (position < steps) Accent else Line, CircleShape))
+                    .background(if (position < steps) palette.primary else palette.outlineVariant, CircleShape))
             }
         }
         Quiet(if (steps >= WELCOME_CUP_STEPS) "Первая чашка заработана"

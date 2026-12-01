@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun SignIn(onClose: () -> Unit, onSignIn: (String) -> Unit) {
+    val palette = MaterialTheme.colorScheme
     var phone by rememberSaveable { mutableStateOf("") }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var code by rememberSaveable { mutableStateOf("") }
@@ -85,10 +86,10 @@ internal fun SignIn(onClose: () -> Unit, onSignIn: (String) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(32.dp))
             Text(if (pending == null) "Войти или зарегистрироваться" else "Код подтверждения",
-                color = TextColor, fontSize = 28.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                color = palette.onSurface, fontSize = 28.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Text(if (pending == null) "Вход нужен, чтобы оформить заказ и сохранить бонусы." else "Код подтверждения для $pending",
-                color = MutedText, textAlign = TextAlign.Center)
+                color = palette.onSurfaceVariant, textAlign = TextAlign.Center)
             Spacer(Modifier.height(24.dp))
             if (pending == null) {
                 TextField(phone, { input ->
@@ -126,7 +127,7 @@ internal fun SignIn(onClose: () -> Unit, onSignIn: (String) -> Unit) {
             }
         }
         Text("Демо-режим · SMS не отправляется", Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp),
-            color = MutedText, textAlign = TextAlign.Center, fontSize = 12.sp)
+            color = palette.onSurfaceVariant, textAlign = TextAlign.Center, fontSize = 12.sp)
         PrimaryButton(if (pending == null) "Получить код" else "Войти",
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(56.dp),
             if (pending == null) number != null else code.length == 6, ::submit)
@@ -136,7 +137,9 @@ internal fun SignIn(onClose: () -> Unit, onSignIn: (String) -> Unit) {
 
 @Composable
 private fun signInFieldColors() = TextFieldDefaults.colors(
-    focusedContainerColor = PanelColor, unfocusedContainerColor = PanelColor, errorContainerColor = PanelColor,
+    focusedContainerColor = MaterialTheme.colorScheme.surface,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+    errorContainerColor = MaterialTheme.colorScheme.errorContainer,
     focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
     unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
     errorIndicatorColor = androidx.compose.ui.graphics.Color.Transparent

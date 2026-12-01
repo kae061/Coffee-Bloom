@@ -147,6 +147,7 @@ internal fun ProfileInfoScreen(
     section: ProfileSection, signedIn: Boolean, onClose: () -> Unit, onClub: () -> Unit,
     onSignIn: () -> Unit, redeem: (String) -> Boolean
 ) {
+    val palette = MaterialTheme.colorScheme
     var openQuestion by rememberSaveable { mutableIntStateOf(-1) }
     var code by rememberSaveable { mutableStateOf("") }
     var codeResult by rememberSaveable { mutableStateOf<String?>(null) }
@@ -162,17 +163,17 @@ internal fun ProfileInfoScreen(
                         "Как подарить кофе?" to "Выберите подарок в клубе и поделитесь кодом с получателем.",
                         "Где ввести код на кофе?" to "Откройте «Промокод» в профиле или в корзине и введите подарочный код."
                     )
-                    Column(Modifier.clip(RoundedCornerShape(24.dp)).background(PanelColor).padding(horizontal = 16.dp)) {
+                    Column(Modifier.clip(RoundedCornerShape(24.dp)).background(palette.surface).padding(horizontal = 16.dp)) {
                         information.forEachIndexed { index, (question, answer) ->
                             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
                                 openQuestion = if (openQuestion == index) -1 else index
                             }, verticalAlignment = Alignment.CenterVertically) {
-                                Text(question, Modifier.weight(1f).padding(end = 8.dp), color = TextColor)
+                                Text(question, Modifier.weight(1f).padding(end = 8.dp), color = palette.onSurface)
                                 Icon(if (openQuestion == index) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null,
-                                    tint = MutedText)
+                                    tint = palette.onSurfaceVariant)
                             }
                             if (openQuestion == index) Quiet(answer, Modifier.padding(bottom = 12.dp))
-                            if (index < information.lastIndex) HorizontalDivider(color = Line)
+                            if (index < information.lastIndex) HorizontalDivider(color = palette.outlineVariant)
                         }
                     }
                 }
@@ -188,7 +189,7 @@ internal fun ProfileInfoScreen(
                     Column {
                         Column(Modifier.fillMaxWidth().padding(vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Image(painterResource(R.drawable.bloom_icon), null, Modifier.size(80.dp).clip(RoundedCornerShape(20.dp)))
-                            Text("Coffee\nBloom", color = TextColor, textAlign = TextAlign.Center, fontFamily = DisplayFont,
+                            Text("Coffee\nBloom", color = palette.onSurface, textAlign = TextAlign.Center, fontFamily = DisplayFont,
                                 fontSize = 58.sp, lineHeight = 54.sp, modifier = Modifier.padding(top = 12.dp))
                         }
                         Panel {
@@ -221,40 +222,41 @@ internal fun ProfileInfoScreen(
 
 @Composable
 internal fun LocationScreen(table: Int?, onBack: () -> Unit, onPickup: () -> Unit, onTables: () -> Unit, onMap: () -> Unit) {
+    val palette = MaterialTheme.colorScheme
     var pickup by rememberSaveable { mutableStateOf(true) }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
-            Canvas(Modifier.matchParentSize().background(RaisedColor)) {
+            Canvas(Modifier.matchParentSize().background(palette.surfaceVariant)) {
                 val step = 32.dp.toPx()
                 val rows = (size.height / step).toInt()
                 val columns = (size.width / step).toInt()
-                repeat(rows + 1) { row -> drawLine(Line, Offset(0f, row * step), Offset(size.width, row * step)) }
-                repeat(columns + 1) { column -> drawLine(Line, Offset(column * step, 0f), Offset(column * step, size.height)) }
-                drawRect(PanelColor, Offset(size.width * .17f, size.height * .38f), Size(size.width * .66f, size.height * .26f))
+                repeat(rows + 1) { row -> drawLine(palette.outlineVariant, Offset(0f, row * step), Offset(size.width, row * step)) }
+                repeat(columns + 1) { column -> drawLine(palette.outlineVariant, Offset(column * step, 0f), Offset(column * step, size.height)) }
+                drawRect(palette.surface, Offset(size.width * .17f, size.height * .38f), Size(size.width * .66f, size.height * .26f))
             }
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 58.dp, top = 12.dp)
-                .clip(CircleShape).background(PanelColor).padding(2.dp)) {
+                .clip(CircleShape).background(palette.surface).padding(2.dp)) {
                 listOf("Доставка", "С собой").forEachIndexed { index, label ->
                     val selected = pickup == (index == 1)
-                    Text(label, Modifier.weight(1f).clip(CircleShape).background(if (selected) Accent else PanelColor)
+                    Text(label, Modifier.weight(1f).clip(CircleShape).background(if (selected) palette.primary else palette.surface)
                         .clickable(role = Role.Tab) { pickup = index == 1 }.padding(vertical = 10.dp),
-                        color = if (selected) BackgroundColor else TextColor, textAlign = TextAlign.Center)
+                        color = if (selected) palette.background else palette.onSurface, textAlign = TextAlign.Center)
                 }
             }
             Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp)) {
                 IconButton(onBack) { Icon(Icons.Filled.Close, "Закрыть") }
             }
             if (pickup) {
-                Text("Карта кофеен", Modifier.align(Alignment.Center).clip(CircleShape).background(BackgroundColor)
+                Text("Карта кофеен", Modifier.align(Alignment.Center).clip(CircleShape).background(palette.background)
                     .clickable(role = Role.Button, onClick = onMap).padding(horizontal = 16.dp, vertical = 12.dp),
-                    color = TextColor, fontWeight = FontWeight.Bold)
+                    color = palette.onSurface, fontWeight = FontWeight.Bold)
             }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(BackgroundColor)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(palette.background)
             .padding(start = 12.dp, end = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(32.dp, 4.dp).background(MutedText, CircleShape))
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(32.dp, 4.dp).background(palette.onSurfaceVariant, CircleShape))
             if (pickup) {
-                Text("Бишкек", Modifier.background(PanelColor, CircleShape).padding(horizontal = 14.dp, vertical = 10.dp), color = TextColor)
+                Text("Бишкек", Modifier.background(palette.surface, CircleShape).padding(horizontal = 14.dp, vertical = 10.dp), color = palette.onSurface)
                 ActionRow("Coffee Bloom", "Бишкек · 08:00–20:00", onPickup)
                 ActionRow("К столику", table?.let { "Стол №$it" } ?: "План зала и QR", onTables)
                 PrimaryButton("Выбрать кофейню", Modifier.fillMaxWidth().height(56.dp), onClick = onPickup)
@@ -362,12 +364,13 @@ internal fun TablesScreen(
 
 @Composable
 private fun TableTile(table: Table, free: Boolean, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val palette = MaterialTheme.colorScheme
     val container = when {
-        selected && free -> Accent
-        free -> RaisedColor
-        else -> BackgroundColor
+        selected && free -> palette.primary
+        free -> palette.surfaceVariant
+        else -> palette.background
     }
-    val foreground = if (selected && free) BackgroundColor else TextColor
+    val foreground = if (selected && free) palette.background else palette.onSurface
     Column(
         modifier.clip(RoundedCornerShape(16.dp)).background(container)
             .clickable(enabled = free, role = Role.Button, onClick = onClick).padding(16.dp),
@@ -377,7 +380,7 @@ private fun TableTile(table: Table, free: Boolean, selected: Boolean, modifier: 
         Text(table.area + " · " + table.seats, color = foreground)
         Text(
             if (free) "Свободен" else "Занят",
-            color = if (free && !selected) Accent else foreground,
+            color = if (free && !selected) palette.primary else foreground,
             fontWeight = FontWeight.Medium
         )
     }

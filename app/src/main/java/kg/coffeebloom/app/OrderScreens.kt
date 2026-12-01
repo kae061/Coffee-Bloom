@@ -293,6 +293,7 @@ internal fun OrderScreen(
     order: Order, onBack: () -> Unit, onComplete: () -> Unit, onRepeat: () -> Unit,
     hasCard: Boolean, onLinkCard: () -> Unit, onTip: (Int) -> Unit, onSimulateReady: () -> Unit
 ) {
+    val palette = MaterialTheme.colorScheme
     var tip by rememberSaveable { mutableIntStateOf(0) }
     val now by rememberClock(if (order.completed || order.demoReady) 60_000 else 1_000)
     val ready = order.isReady(now)
@@ -316,7 +317,7 @@ internal fun OrderScreen(
                         Quiet(line.summary)
                     }
                     if (order.comment.isNotEmpty()) Quiet("Комментарий: " + order.comment)
-                    HorizontalDivider(color = Line)
+                    HorizontalDivider(color = palette.outlineVariant)
                     LabelValue(if (order.payment == Payment.DemoCard && order.total > 0) "Демо-оплата" else "Итого",
                         som(order.total), emphasize = true)
                     if (order.completed && order.earnedPoints > 0) Quiet("Начислено баллов · " + order.earnedPoints)
@@ -354,6 +355,7 @@ internal fun OrderScreen(
 
 @Composable
 private fun OrderProgress(order: Order, now: Long, onSimulateReady: () -> Unit) {
+    val palette = MaterialTheme.colorScheme
     val ready = order.isReady(now)
     val seconds = ((order.readyAt - now + 999) / 1000).coerceAtLeast(0)
     Panel {
@@ -367,7 +369,7 @@ private fun OrderProgress(order: Order, now: Long, onSimulateReady: () -> Unit) 
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Принят", "Готовится", "Готов").forEachIndexed { index, label ->
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(if (index <= stage) Accent else Line, CircleShape))
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(if (index <= stage) palette.primary else palette.outlineVariant, CircleShape))
                     Quiet(label)
                 }
             }
@@ -385,8 +387,9 @@ private fun OrderProgress(order: Order, now: Long, onSimulateReady: () -> Unit) 
 
 @Composable
 private fun StatusBadge(label: String) {
-    Text(label, Modifier.background(RaisedColor, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
-        color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    val palette = MaterialTheme.colorScheme
+    Text(label, Modifier.background(palette.surfaceVariant, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
+        color = palette.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable

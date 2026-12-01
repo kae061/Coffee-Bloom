@@ -117,7 +117,8 @@ internal suspend fun preloadCatalogPhotos(context: Context) {
 
 @Composable
 internal fun Photo(name: String, modifier: Modifier = Modifier) {
-    CoffeeImage("$name.jpg", modifier, placeholder = RaisedColor, contentScale = ContentScale.Crop)
+    val palette = MaterialTheme.colorScheme
+    CoffeeImage("$name.jpg", modifier, placeholder = palette.surfaceVariant, contentScale = ContentScale.Crop)
 }
 
 @Composable
@@ -137,7 +138,7 @@ internal fun CoffeeImage(name: String, modifier: Modifier, placeholder: Color, c
 }
 
 @Composable
-internal fun Heading(text: String, modifier: Modifier = Modifier, color: Color = TextColor) {
+internal fun Heading(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Text(text, modifier, color = color, style = TextStyle(
         fontFamily = DisplayFont, fontSize = 36.sp, lineHeight = 36.sp, letterSpacing = (-0.8).sp
     ))
@@ -145,12 +146,14 @@ internal fun Heading(text: String, modifier: Modifier = Modifier, color: Color =
 
 @Composable
 internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, color = TextColor, fontFamily = DisplayFont, fontSize = 25.sp, lineHeight = 29.sp)
+    val palette = MaterialTheme.colorScheme
+    Text(text, modifier, color = palette.onSurface, fontFamily = DisplayFont, fontSize = 25.sp, lineHeight = 29.sp)
 }
 
 @Composable
 internal fun Quiet(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, color = MutedText, style = MaterialTheme.typography.bodyMedium)
+    val palette = MaterialTheme.colorScheme
+    Text(text, modifier, color = palette.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
@@ -179,10 +182,11 @@ internal fun PrimaryButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val palette = MaterialTheme.colorScheme
     Button(
         onClick, modifier.heightIn(min = 48.dp), enabled = enabled,
         shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BackgroundColor),
+        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Text(text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
@@ -191,17 +195,18 @@ internal fun PrimaryButton(
 
 @Composable
 internal fun OptionChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val highlight = animateFloatAsState(if (selected) 1f else 0f,
         tween(160, easing = FastOutSlowInEasing), label = "chip selection")
-    Box(Modifier.heightIn(min = 40.dp).pressScale(interaction).clip(CircleShape).background(PanelColor)
+    Box(Modifier.heightIn(min = 48.dp).pressScale(interaction).clip(CircleShape).background(palette.surface)
         .selectable(selected, interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().graphicsLayer { alpha = highlight.value }.background(Accent))
+        Box(Modifier.matchParentSize().graphicsLayer { alpha = highlight.value }.background(palette.primary))
         Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-            Text(label, Modifier.graphicsLayer { alpha = 1f - highlight.value }, color = TextColor, fontWeight = FontWeight.Medium)
+            Text(label, Modifier.graphicsLayer { alpha = 1f - highlight.value }, color = palette.onSurface, fontWeight = FontWeight.Medium)
             Text(label, Modifier.clearAndSetSemantics { }.graphicsLayer { alpha = highlight.value },
-                color = BackgroundColor, fontWeight = FontWeight.Medium)
+                color = palette.background, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -216,11 +221,13 @@ internal fun Modifier.pressScale(interaction: MutableInteractionSource): Modifie
     }
 }
 
+@Composable
 internal fun Modifier.bloomSheet(): Modifier = fillMaxSize()
-    .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(BackgroundColor)
+    .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(MaterialTheme.colorScheme.background)
 
 @Composable
 internal fun BloomBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.(() -> Unit) -> Unit) {
+    val palette = MaterialTheme.colorScheme
     val progress = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
     val dismissed by rememberUpdatedState(onDismiss)
@@ -232,15 +239,15 @@ internal fun BloomBottomSheet(onDismiss: () -> Unit, content: @Composable Column
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().graphicsLayer { alpha = .72f * progress.value }
-                .background(BackgroundColor).clickable(interactionSource = null, indication = null,
+                .background(Color.Black).clickable(interactionSource = null, indication = null,
                     onClickLabel = "Закрыть", onClick = close))
             Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 600.dp).fillMaxWidth()
                 .graphicsLayer { translationY = (1f - progress.value) * size.height; alpha = progress.value }
-                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(PanelColor)
+                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(palette.surface)
                 .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
                 .navigationBarsPadding()) {
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(32.dp, 4.dp)
-                    .background(MutedText, CircleShape))
+                    .background(palette.onSurfaceVariant, CircleShape))
                 content(close)
             }
         }
@@ -249,18 +256,20 @@ internal fun BloomBottomSheet(onDismiss: () -> Unit, content: @Composable Column
 
 @Composable
 internal fun PageHeader(title: String, onBack: (() -> Unit)? = null) {
+    val palette = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(48.dp)) {
         if (onBack != null) {
-            IconButton(onBack, Modifier.align(Alignment.CenterStart), colors = IconButtonDefaults.iconButtonColors(containerColor = PanelColor)) {
+            IconButton(onBack, Modifier.align(Alignment.CenterStart), colors = IconButtonDefaults.iconButtonColors(containerColor = palette.surface)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
             }
         }
-        Text(title, Modifier.align(Alignment.Center), color = TextColor, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        Text(title, Modifier.align(Alignment.Center), color = palette.onSurface, fontWeight = FontWeight.Bold, fontSize = 19.sp)
     }
 }
 
 @Composable
 internal fun SheetHeader(title: String, onClose: () -> Unit, leading: @Composable (() -> Unit)? = null) {
+    val palette = MaterialTheme.colorScheme
     val close by rememberUpdatedState(onClose)
     Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp)) {
         Box(
@@ -275,11 +284,11 @@ internal fun SheetHeader(title: String, onClose: () -> Unit, leading: @Composabl
                 }
             }, contentAlignment = Alignment.TopCenter
         ) {
-            Box(Modifier.padding(top = 7.dp).size(32.dp, 4.dp).background(MutedText, CircleShape))
+            Box(Modifier.padding(top = 7.dp).size(32.dp, 4.dp).background(palette.onSurfaceVariant, CircleShape))
         }
         if (leading != null) Box(Modifier.align(Alignment.BottomStart)) { leading() }
-        Text(title, Modifier.align(Alignment.Center).padding(top = 10.dp), color = TextColor, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        IconButton(onClose, Modifier.align(Alignment.BottomEnd), colors = IconButtonDefaults.iconButtonColors(containerColor = PanelColor)) {
+        Text(title, Modifier.align(Alignment.Center).padding(top = 10.dp), color = palette.onSurface, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        IconButton(onClose, Modifier.align(Alignment.BottomEnd), colors = IconButtonDefaults.iconButtonColors(containerColor = palette.surface)) {
             Icon(Icons.Filled.Close, contentDescription = "Закрыть")
         }
     }
@@ -297,8 +306,9 @@ internal fun PageList(modifier: Modifier = Modifier, content: LazyListScope.() -
 
 @Composable
 internal fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val palette = MaterialTheme.colorScheme
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(PanelColor).padding(16.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(palette.surface).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content
     )
@@ -306,10 +316,11 @@ internal fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnSco
 
 @Composable
 internal fun LabelValue(label: String, value: String, emphasize: Boolean = false) {
+    val palette = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, Modifier.weight(1f), color = if (emphasize) TextColor else MutedText,
+        Text(label, Modifier.weight(1f), color = if (emphasize) palette.onSurface else palette.onSurfaceVariant,
             fontWeight = if (emphasize) FontWeight.SemiBold else FontWeight.Normal)
-        Text(value, color = TextColor, fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Medium)
+        Text(value, color = palette.onSurface, fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
@@ -334,9 +345,10 @@ internal fun Quantity(value: Int, onChange: (Int) -> Unit, removable: Boolean = 
 
 @Composable
 internal fun ActionRow(title: String, subtitle: String, onClick: () -> Unit) {
+    val palette = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(24.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(PanelColor)
+        Modifier.fillMaxWidth().clip(shape).background(palette.surface)
             .clickable(role = Role.Button, onClick = onClick).padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -345,6 +357,6 @@ internal fun ActionRow(title: String, subtitle: String, onClick: () -> Unit) {
             Text(title, fontWeight = FontWeight.SemiBold)
             Quiet(subtitle)
         }
-        Text("›", color = Accent, fontSize = 28.sp)
+        Text("›", color = palette.primary, fontSize = 28.sp)
     }
 }

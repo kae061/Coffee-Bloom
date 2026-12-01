@@ -46,15 +46,18 @@ class MainActivity : ComponentActivity() {
         val bloom = application as BloomApplication
         val store = bloom.store
         setContent {
+            val motion = rememberSystemMotionEnabled()
             SideEffect {
                 val alternative = store.designMode == UiDesignMode.EditorialAlt
                 val style = if (alternative) SystemBarStyle.light(AltStyle.Canvas.toArgb(), AltStyle.Canvas.toArgb())
                     else SystemBarStyle.dark(BackgroundColor.toArgb())
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            MaterialTheme(colorScheme = bloomColors) {
-                BloomRoot(store, bloom.pilotOrders, pendingWidgetIntent) { handled ->
-                    if (pendingWidgetIntent === handled) pendingWidgetIntent = null
+            CompositionLocalProvider(LocalBloomMotion provides motion) {
+                MaterialTheme(colorScheme = if (store.designMode == UiDesignMode.EditorialAlt) AltStyle.colors else bloomColors) {
+                    BloomRoot(store, bloom.pilotOrders, pendingWidgetIntent) { handled ->
+                        if (pendingWidgetIntent === handled) pendingWidgetIntent = null
+                    }
                 }
             }
         }
@@ -266,8 +269,10 @@ private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, wi
     val sheet = screen in setOf(Screen.Search, Screen.Cart, Screen.SignIn, Screen.Product, Screen.Checkout,
         Screen.ProfileInfo, Screen.Order, Screen.Pilot, Screen.Orders, Screen.Tables, Screen.Club)
     val entrance = remember(screen, alternative) { Animatable(0f) }
-    LaunchedEffect(entrance) {
-        if (alternative) entrance.animateTo(1f, altSpring())
+    val motionEnabled = altMotionEnabled()
+    LaunchedEffect(entrance, motionEnabled) {
+        if (!motionEnabled) entrance.snapTo(1f)
+        else if (alternative) entrance.animateTo(1f, altSpring())
         else entrance.animateTo(1f, tween(if (sheet) 280 else 220, easing = FastOutSlowInEasing))
     }
 
@@ -321,7 +326,7 @@ private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, wi
                     alternative && screen == Screen.Product -> {
                         productById[productId]?.let { product ->
                             tabsState.SaveableStateProvider("alt-product-${product.id}") {
-                                AltCustomizerScreen(product, ::goBack, ::addToCart, ::openCart,
+                                AltCustomizerScreen(product, customer.cart, ::goBack, ::addToCart, ::openCart,
                                     store.usualDrink, store::toggleUsualDrink)
                             }
                         }
@@ -354,7 +359,7 @@ private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, wi
                     }
                     alternative && screen == Screen.Favorites -> AltFavoritesScreen(store, customer, ::openProduct, ::openClub, { screen = Screen.Menu })
                     alternative && screen == Screen.CafeMap -> AltNearbyScreen(::goBack, ::notice)
-                    else -> MaterialTheme(colorScheme = bloomColors) {
+                    else -> MaterialTheme(colorScheme = if (alternative) AltStyle.colors else bloomColors) {
                     when (screen) {
                     Screen.Menu -> tabsState.SaveableStateProvider("menu") {
                         MenuScreen(
@@ -486,7 +491,7 @@ private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, wi
                             AltTab.Favorites -> Screen.Favorites
                             AltTab.Profile -> Screen.Profile
                         }
-                    }, ::openCart, { openOrder(it, screen) }, store::toggleDesign, renderScreen)
+                    }, ::openCart, { openOrder(it, screen) }, renderScreen)
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         if (screen == Screen.Menu || screen == Screen.Profile) {

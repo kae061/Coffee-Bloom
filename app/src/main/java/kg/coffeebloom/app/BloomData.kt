@@ -271,8 +271,8 @@ internal class BloomStore(context: Context) {
         private set
 
     var designMode by mutableStateOf(runCatching {
-        UiDesignMode.valueOf(preferences.getString("ui_design", null) ?: "Classic")
-    }.getOrDefault(UiDesignMode.Classic))
+        UiDesignMode.valueOf(preferences.getString("ui_design_bloom_v2", null) ?: "EditorialAlt")
+    }.getOrDefault(UiDesignMode.EditorialAlt))
         private set
     var favorites by mutableStateOf(preferences.getStringSet("favorites", emptySet())?.toSet().orEmpty())
         private set
@@ -283,7 +283,7 @@ internal class BloomStore(context: Context) {
 
     fun toggleDesign() {
         designMode = if (designMode == UiDesignMode.Classic) UiDesignMode.EditorialAlt else UiDesignMode.Classic
-        preferences.edit().putString("ui_design", designMode.name).apply()
+        preferences.edit().putString("ui_design_bloom_v2", designMode.name).apply()
         UsualDrinkWidget.refresh(appContext, this)
     }
 
