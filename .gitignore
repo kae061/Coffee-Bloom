@@ -6,4 +6,5 @@ local.properties
 *.iml
 backend/.venv/
 backend/__pycache__/
+backend/*.egg-info/
 backend/pilot.sqlite3*

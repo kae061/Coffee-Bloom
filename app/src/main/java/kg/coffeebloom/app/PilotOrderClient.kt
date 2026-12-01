@@ -34,7 +34,7 @@ internal data class PilotMenuItem(
 
     fun linePrice(line: CartLine): Int {
         val options = line.options
-        val extra = (if (options.large) 4000 else 0) + options.milk.extra * 100 + options.syrup.extra * 100
+        val extra = options.size.extra * 100 + options.milk.extra * 100 + options.syrup.extra * 100
         return (price + extra) * line.quantity
     }
 }
@@ -358,7 +358,7 @@ private fun pilotLines(lines: List<CartLine>) = JSONArray().apply {
     for (line in lines) {
         val options = line.options
         put(JSONObject().put("product_id", line.productId).put("quantity", line.quantity).put("options",
-            JSONObject().put("large", options.large).put("milk", options.milk.name)
+            JSONObject().put("large", options.large).apply { if(options.medium) put("medium", true) }.put("milk", options.milk.name)
                 .put("syrup", options.syrup.name).put("sugar", options.sugar)
                 .put("beans", options.beans.name).put("foam", options.foam.name)))
     }

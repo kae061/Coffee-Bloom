@@ -12,6 +12,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,6 +31,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 class BloomApplication : Application() {
+    internal val repository by lazy { BloomRepository(this) }
     internal val store by lazy { BloomStore(this) }
     internal val pilotOrders by lazy { PilotOrderClient(this) }
 }
@@ -47,14 +49,19 @@ class MainActivity : ComponentActivity() {
         val store = bloom.store
         setContent {
             val motion = rememberSystemMotionEnabled()
+            val dark = when(store.settings.theme) {
+                BloomTheme.System -> isSystemInDarkTheme()
+                BloomTheme.Light -> false
+                BloomTheme.Dark -> true
+            }
+            val visualStyle = if(dark) AltDarkStyle else AltStyle
             SideEffect {
-                val alternative = store.designMode == UiDesignMode.EditorialAlt
-                val style = if (alternative) SystemBarStyle.light(AltStyle.Canvas.toArgb(), AltStyle.Canvas.toArgb())
-                    else SystemBarStyle.dark(BackgroundColor.toArgb())
+                val style = if (!dark) SystemBarStyle.light(visualStyle.Canvas.toArgb(), visualStyle.Canvas.toArgb())
+                    else SystemBarStyle.dark(visualStyle.Canvas.toArgb())
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            CompositionLocalProvider(LocalBloomMotion provides motion) {
-                MaterialTheme(colorScheme = if (store.designMode == UiDesignMode.EditorialAlt) AltStyle.colors else bloomColors) {
+            CompositionLocalProvider(LocalBloomMotion provides motion, LocalBloomStyle provides visualStyle) {
+                MaterialTheme(colorScheme = visualStyle.colors) {
                     BloomRoot(store, bloom.pilotOrders, pendingWidgetIntent) { handled ->
                         if (pendingWidgetIntent === handled) pendingWidgetIntent = null
                     }
@@ -75,18 +82,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { Menu, Search, Cart, Orders, Profile, ProfileInfo, SignIn, Product, Checkout, Order, Pilot, Location, CafeMap, Tables, Scan, Club, Favorites, Story, Onboarding }
+private enum class Screen { Menu, Search, Cart, Orders, Profile, ProfileInfo, SignIn, Product, Checkout, Order, Pilot, Location, CafeMap, Tables, Scan, Club, Favorites, Story, Onboarding, Settings, EditOrder }
 
 @Composable
 private fun BloomRoot(store: BloomStore, pilotOrders: PilotOrderClient, widgetIntent: Intent?, onWidgetHandled: (Intent) -> Unit) {
     val context = LocalContext.current.applicationContext
     LaunchedEffect(context) { preloadCatalogPhotos(context) }
-    Surface(Modifier.fillMaxSize(), color = BackgroundColor) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (store.loaded) {
             BloomNavigation(store, pilotOrders, widgetIntent, onWidgetHandled)
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(32.dp))
+                if (store.loadError != null) Column(Modifier.padding(24.dp), horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text(store.loadError.orEmpty())
+                    TextButton(store::reload) { Text("Повторить") }
+                } else CircularProgressIndicator(Modifier.size(32.dp))
             }
         }
     }
@@ -94,8 +104,10 @@ private fun BloomRoot(store: BloomStore, pilotOrders: PilotOrderClient, widgetIn
 
 @Composable
 private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, widgetIntent: Intent?, onWidgetHandled: (Intent) -> Unit) {
+    val visualStyle = LocalBloomStyle.current
     val context = LocalContext.current
     var screen by rememberSaveable { mutableStateOf(if (store.data.onboardingSeen) Screen.Menu else Screen.Onboarding) }
+    var tabRoot by rememberSaveable { mutableStateOf(Screen.Menu) }
     var productOrigin by rememberSaveable { mutableStateOf(Screen.Menu) }
     var cartOrigin by rememberSaveable { mutableStateOf(Screen.Menu) }
     var pilotOrigin by rememberSaveable { mutableStateOf(Screen.Cart) }
@@ -255,6 +267,8 @@ private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, wi
             Screen.Tables -> tablesOrigin
             Screen.Scan -> Screen.Tables
             Screen.Club -> clubOrigin
+            Screen.Settings -> Screen.Profile
+            Screen.EditOrder -> Screen.Order
             Screen.Favorites -> Screen.Menu
             Screen.Orders -> Screen.Profile
             else -> Screen.Menu
@@ -280,9 +294,9 @@ private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, wi
     LaunchedEffect(showNotices) {
         if (!showNotices) noticeJob?.cancel()
     }
-    BackHandler(screen != Screen.Menu) { goBack() }
+    BackHandler(screen != tabRoot && screen != Screen.Menu) { goBack() }
     Scaffold(
-        containerColor = if (alternative) AltStyle.Canvas else BackgroundColor,
+        containerColor = if (alternative) visualStyle.Canvas else BackgroundColor,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { if (showNotices) SnackbarHost(snack) },
         bottomBar = {
@@ -308,6 +322,14 @@ private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, wi
             }) {
                 val renderScreen: @Composable () -> Unit = {
                 when {
+                    screen == Screen.Settings -> BloomSettingsScreen(store, ::goBack)
+                    screen == Screen.EditOrder -> {
+                        customer.orders.firstOrNull { it.id == orderId }?.let { order ->
+                            OrderEditorScreen(order, ::goBack) { lines, comment ->
+                                store.updateOrder(order.id, lines, comment)
+                            }
+                        }
+                    }
                     screen == Screen.Pilot -> PilotOrderScreen(
                         pilotOrders, alternative, customer.cart, cartComment, ::goBack, ::pilotOrderPlaced
                     )
@@ -349,17 +371,25 @@ private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, wi
                             }
                         }
                     }
-                    alternative && screen == Screen.Profile -> AltProfileScreen(customer, phone,
+                    alternative && screen == Screen.Profile -> tabsState.SaveableStateProvider("alt-profile") {
+                        AltProfileScreen(customer, phone,
                         { requestSignIn(Screen.Profile) }, { name -> store.editCustomer { it.copy(name = name) } },
                         { screen = Screen.Orders }, { tablesFrom(Screen.Profile) }, { cardDialog = true }, ::openClub,
-                        ::openLocation, ::openInfo, { store.signOut() }, store::toggleDesign)
-                    alternative && screen == Screen.Orders -> PilotOrderLink("Заказ в пилотной кофейне", ::openPilot) {
-                        AltOrdersScreen(customer, signedIn, { openOrder(it, Screen.Orders) }, { screen = Screen.Menu },
-                            { requestSignIn(Screen.Orders) })
+                        ::openLocation, ::openInfo, { store.signOut() }, { screen = Screen.Settings })
                     }
-                    alternative && screen == Screen.Favorites -> AltFavoritesScreen(store, customer, ::openProduct, ::openClub, { screen = Screen.Menu })
-                    alternative && screen == Screen.CafeMap -> AltNearbyScreen(::goBack, ::notice)
-                    else -> MaterialTheme(colorScheme = if (alternative) AltStyle.colors else bloomColors) {
+                    alternative && screen == Screen.Orders -> tabsState.SaveableStateProvider("alt-orders") {
+                        PilotOrderLink("Заказ в пилотной кофейне", ::openPilot) {
+                            AltOrdersScreen(customer, signedIn, { openOrder(it, Screen.Orders) }, { screen = Screen.Menu },
+                                { requestSignIn(Screen.Orders) })
+                        }
+                    }
+                    alternative && screen == Screen.Favorites -> tabsState.SaveableStateProvider("alt-favorites") {
+                        AltFavoritesScreen(store, customer, ::openProduct, ::openClub, { screen = Screen.Menu })
+                    }
+                    alternative && screen == Screen.CafeMap -> tabsState.SaveableStateProvider("alt-nearby") {
+                        AltNearbyScreen(::goBack, ::notice)
+                    }
+                    else -> MaterialTheme(colorScheme = if (alternative) visualStyle.colors else bloomColors) {
                     when (screen) {
                     Screen.Menu -> tabsState.SaveableStateProvider("menu") {
                         MenuScreen(
@@ -446,10 +476,11 @@ private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, wi
                                 screen = Screen.Cart
                             }, customer.demoCard, { cardDialog = true }, { amount ->
                                 if (store.addTip(order.id, amount)) notice("Спасибо за демо-чаевые")
-                            }, { store.simulateReady(order.id) })
+                            }, { store.simulateReady(order.id) }, { screen = Screen.EditOrder })
                         }
                     }
                     Screen.Pilot -> Unit
+                    Screen.Settings, Screen.EditOrder -> Unit
                     Screen.Location -> LocationScreen(customer.table, ::goBack, {
                         setTable(null)
                         goBack()
@@ -491,12 +522,14 @@ private fun BloomNavigation(store: BloomStore, pilotOrders: PilotOrderClient, wi
                             AltTab.Favorites -> Screen.Favorites
                             AltTab.Profile -> Screen.Profile
                         }
+                        tabRoot = screen
                     }, ::openCart, { openOrder(it, screen) }, renderScreen)
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         if (screen == Screen.Menu || screen == Screen.Profile) {
                             Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
                                 DesignModeSwitch(false, store::toggleDesign)
+                                TextButton({ screen = Screen.Settings }) { Text("Настройки") }
                             }
                         }
                         Box(Modifier.weight(1f)) { renderScreen() }

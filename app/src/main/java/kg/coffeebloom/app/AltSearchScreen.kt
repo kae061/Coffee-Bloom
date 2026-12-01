@@ -21,7 +21,13 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -> Unit,
     onProduct: (Product) -> Unit, onMap: () -> Unit, onPickup: () -> Unit) {
+    val style = LocalBloomStyle.current
     var query by rememberSaveable { mutableStateOf("") }
+    var appliedQuery by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(query) {
+        if(query.isNotBlank()) kotlinx.coroutines.delay(350)
+        appliedQuery = query.trim()
+    }
     var hot by rememberSaveable { mutableStateOf(false) }
     var withoutMilk by rememberSaveable { mutableStateOf(false) }
     var pickup by rememberSaveable { mutableStateOf(false) }
@@ -30,9 +36,10 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
     var filters by rememberSaveable { mutableStateOf(false) }
     var preferences by rememberSaveable(stateSaver = MenuPreferences.saver) { mutableStateOf(MenuPreferences()) }
     val keyboard = LocalSoftwareKeyboardController.current
-    val results=remember(query,hot,withoutMilk,sort,preferences) {
-        val matching=products.filter {
-            (query.isBlank() || "${it.name} ${it.description} ${it.category.title}".contains(query.trim(),true)) &&
+    val catalog = products
+    val results=remember(appliedQuery,catalog,hot,withoutMilk,sort,preferences) {
+        val matching=catalog.filter {
+            it.available && (appliedQuery.isBlank() || "${it.name} ${it.description} ${it.category.title}".contains(appliedQuery,true)) &&
                 (!hot || it.category==Category.Coffee) && (!withoutMilk || (it.isDrink && !it.hasMilk)) && preferences.matches(it)
         }
         when(sort) { 1->matching.sortedBy { it.price }; 2->matching.sortedByDescending { it.price }; 3->matching.sortedBy { it.name }; else->matching }
@@ -54,7 +61,7 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
                     AltIconButton(
                         AltGlyph.Filter,
                         if (preferences.count > 0) "Фильтры · ${preferences.count}" else "Фильтры",
-                        background = if (filters || preferences.count > 0) AltStyle.Well else AltStyle.Canvas,
+                        background = if (filters || preferences.count > 0) style.Well else style.Canvas,
                         onClick = { filters = !filters; keyboard?.hide() }
                     )
                 },
@@ -63,7 +70,7 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
         }
         item {
             AltTitle("История", "Очистить", store::clearSearchHistory)
-            if(store.searchHistory.isEmpty()) Text("Здесь появятся ваши запросы",color=AltStyle.Muted,fontSize=14.sp)
+            if(store.searchHistory.isEmpty()) Text("Здесь появятся ваши запросы",color=style.Muted,fontSize=14.sp)
             else LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 items(store.searchHistory) { term -> AltChip(term) {query=term} }
             }
@@ -77,12 +84,12 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
             }
             if(filters) {
                 AltEntrance {
-                    Column(Modifier.padding(top=16.dp).background(AltStyle.Well,AltStyle.Radius).padding(16.dp),
+                    Column(Modifier.padding(top=16.dp).background(style.Well,style.Radius).padding(16.dp),
                         verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Text("Фильтры меню",color=AltStyle.Ink,fontSize=20.sp)
+                        Text("Фильтры меню",color=style.Ink,fontSize=20.sp)
                         MenuPreferenceFields(preferences) { preferences = it }
                         Text("«Рядом» открывает карту кофеен. «С собой» выбирает самовывоз в заказе.",
-                            color=AltStyle.Muted,fontSize=14.sp)
+                            color=style.Muted,fontSize=14.sp)
                         if (preferences.count > 0 || hot || withoutMilk || pickup) {
                             AltChip("Сбросить фильтры", onClick = ::clearFilters)
                         }
@@ -92,7 +99,7 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
         }
         item {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("${results.size} результатов",Modifier.weight(1f),color=AltStyle.Ink,fontSize=16.sp)
+                Text("${results.size} результатов",Modifier.weight(1f),color=style.Ink,fontSize=16.sp)
                 TextButton({sort=(sort+1)%4}) {
                     Text(listOf("По умолчанию","Сначала дешевле","Сначала дороже","По названию")[sort],fontSize=12.sp)
                 }
@@ -103,22 +110,22 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
         if(results.isEmpty()) item {
             Column(Modifier.fillMaxWidth().padding(vertical=32.dp),horizontalAlignment=Alignment.CenterHorizontally,
                 verticalArrangement=Arrangement.spacedBy(16.dp)) {
-                Text("Такого вкуса пока нет",color=AltStyle.Ink,fontSize=24.sp)
-                Text("Попробуйте «латте» или уберите фильтры",color=AltStyle.Muted,fontSize=14.sp)
+                Text("Такого вкуса пока нет",color=style.Ink,fontSize=24.sp)
+                Text("Попробуйте «латте» или уберите фильтры",color=style.Muted,fontSize=14.sp)
                 AltButton("Показать всё") { query = ""; clearFilters(); sort = 0 }
             }
         }
         if(grid) items(results.chunked(2),key={"grid-${it.first().id}"}) { row ->
             Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
                 row.forEach { product ->
-                    AltEntrance(results.indexOf(product)%6,query to product.id,Modifier.weight(1f)) {
+                    AltEntrance(results.indexOf(product)%6,appliedQuery to product.id,Modifier.weight(1f)) {
                         AltProductCard(product,product.id in store.favorites,{store.toggleFavorite(product.id)},{open(product)})
                     }
                 }
                 if(row.size==1) Spacer(Modifier.weight(1f))
             }
         } else items(results,key={"list-${it.id}"}) { product ->
-            AltEntrance(results.indexOf(product)%6,query to product.id) {
+            AltEntrance(results.indexOf(product)%6,appliedQuery to product.id) {
                 AltProductCard(product,product.id in store.favorites,{store.toggleFavorite(product.id)},{open(product)},true)
             }
         }
@@ -130,7 +137,7 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
         }
         item { AltTitle("Заказывали раньше") }
         val previous=customer.orders.flatMap {it.lines}.distinctBy {it.productId}.take(4)
-        if(previous.isEmpty()) item { Text("После первого заказа здесь появятся ваши напитки",color=AltStyle.Muted,fontSize=14.sp) }
+        if(previous.isEmpty()) item { Text("После первого заказа здесь появятся ваши напитки",color=style.Muted,fontSize=14.sp) }
         else items(previous,key={"previous-${it.productId}"}) { line ->
             AltProductCard(line.product,line.productId in store.favorites,{store.toggleFavorite(line.productId)},{open(line.product)},true)
         }

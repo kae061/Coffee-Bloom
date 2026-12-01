@@ -22,12 +22,13 @@ internal fun UsualDrinkCard(
     modifier: Modifier = Modifier,
     alternative: Boolean = false
 ) {
-    val titleColor = if (alternative) AltStyle.Ink else TextColor
-    val secondaryColor = if (alternative) AltStyle.Muted else MutedText
-    val priceColor = if (alternative) AltStyle.Emerald else Accent
+    val style = LocalBloomStyle.current
+    val titleColor = if (alternative) style.Ink else TextColor
+    val secondaryColor = if (alternative) style.Muted else MutedText
+    val priceColor = if (alternative) style.Emerald else Accent
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .background(if (alternative) Color.White else PanelColor)
+            .background(if (alternative) style.Surface else PanelColor)
             .clickable(onClickLabel = "В корзину", role = Role.Button, onClick = onOrder)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

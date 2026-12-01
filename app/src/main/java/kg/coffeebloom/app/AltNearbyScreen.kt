@@ -42,6 +42,7 @@ private data class AltCafeDirectory(val geoJson: String, val cafes: List<AltCafe
 
 @Composable
 internal fun AltNearbyScreen(onBack: () -> Unit, notice: (String) -> Unit) {
+    val style = LocalBloomStyle.current
     val context=LocalContext.current
     val focus = LocalFocusManager.current
     var directory by remember { mutableStateOf<AltCafeDirectory?>(null) }
@@ -90,15 +91,15 @@ internal fun AltNearbyScreen(onBack: () -> Unit, notice: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         AltPageHeader("Кофейни Бишкека",onBack)
         if(data != null) AltCafeMap(data.geoJson, selected, visibleIds, { selectedId = it }, Modifier.weight(1f).fillMaxWidth())
-        else Box(Modifier.weight(1f).fillMaxWidth().background(AltStyle.Well),contentAlignment=Alignment.Center) {
+        else Box(Modifier.weight(1f).fillMaxWidth().background(style.Well),contentAlignment=Alignment.Center) {
             if(error) TextButton({attempt++}){Text("Каталог недоступен · повторить")}
-            else Text("Загружаем кофейни…",color=AltStyle.Muted)
+            else Text("Загружаем кофейни…",color=style.Muted)
         }
         LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-                        label = { Text("Название или адрес") }, singleLine = true, shape = AltStyle.Radius)
+                        label = { Text("Название или адрес") }, singleLine = true, shape = style.Radius)
                     if (data != null) {
                         AltChip("Открыто сейчас", selected = openOnly) {
                             openOnly = !openOnly
@@ -108,7 +109,7 @@ internal fun AltNearbyScreen(onBack: () -> Unit, notice: (String) -> Unit) {
                             workMask = it
                             focus.clearFocus()
                         }
-                        Text(cafeHoursSource(data.snapshot), color = AltStyle.Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(cafeHoursSource(data.snapshot), color = style.Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -129,7 +130,7 @@ internal fun AltNearbyScreen(onBack: () -> Unit, notice: (String) -> Unit) {
                     workFiltersActive -> "По этим условиям кофейни не найдены"
                     openOnly -> "По запросу нет кофеен, открытых по расписанию"
                     else -> "Ничего не найдено. Попробуйте другой адрес."
-                }, color = AltStyle.Muted)
+                }, color = style.Muted)
                 if (openOnly || workFiltersActive) {
                     TextButton({
                         openOnly = false
@@ -142,13 +143,14 @@ internal fun AltNearbyScreen(onBack: () -> Unit, notice: (String) -> Unit) {
                     .filter { it.isNotBlank() }.joinToString("\n")
                 AltAction(cafe.name, details) { selectedId = cafe.id }
             }
-            item {Text("Каталог и карта © OpenStreetMap contributors",color=AltStyle.Muted,style=MaterialTheme.typography.labelSmall)}
+            item {Text("Каталог и карта © OpenStreetMap contributors",color=style.Muted,style=MaterialTheme.typography.labelSmall)}
         }
     }
 }
 
 @Composable
 private fun AltCafeMap(geoJson: String, selected: AltCafe?, visibleIds: Set<String>?, onSelect: (String) -> Unit, modifier: Modifier) {
+    val style = LocalBloomStyle.current
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val select by rememberUpdatedState(onSelect)
@@ -212,9 +214,9 @@ private fun AltCafeMap(geoJson: String, selected: AltCafe?, visibleIds: Set<Stri
     LaunchedEffect(map,selected?.id){selected?.let {map?.animateCamera(CameraUpdateFactory.newLatLngZoom(it.point,16.0))}}
     Box(modifier) {
         AndroidView(factory={view},modifier=Modifier.fillMaxSize())
-        if(!ready) Column(Modifier.matchParentSize().background(AltStyle.Well),verticalArrangement=Arrangement.Center,
+        if(!ready) Column(Modifier.matchParentSize().background(style.Well),verticalArrangement=Arrangement.Center,
             horizontalAlignment=Alignment.CenterHorizontally) {
-            Text(if(failed)"Карта недоступна. Каталог доступен ниже." else "Загружаем карту…",color=AltStyle.Muted)
+            Text(if(failed)"Карта недоступна. Каталог доступен ниже." else "Загружаем карту…",color=style.Muted)
             if(failed)TextButton({attempts++}){Text("Повторить")}
         }
     }

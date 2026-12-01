@@ -123,6 +123,7 @@ class Input(BaseModel):
 
 class DrinkOptions(Input):
     large: bool = Field(default=False, strict=True)
+    medium: bool = Field(default=False, strict=True)
     milk: Literal["Regular", "Oat", "Coconut"] = "Regular"
     syrup: Literal["None", "Vanilla", "Caramel"] = "None"
     sugar: int = Field(default=0, ge=0, le=3, strict=True)
@@ -421,7 +422,8 @@ def price_line(db: sqlite3.Connection, line: LineRequest) -> OrderLine:
         raise HTTPException(409, "product_unavailable")
     options = line.options
     if (
-        (not item["volume"] and options != DrinkOptions())
+        (options.large and options.medium)
+        or (not item["volume"] and options != DrinkOptions())
         or (not item["has_milk"] and (options.milk != "Regular" or options.foam != "Regular"))
         or (not item["allows_beans"] and options.beans != "House")
     ):
@@ -430,6 +432,8 @@ def price_line(db: sqlite3.Connection, line: LineRequest) -> OrderLine:
     price = item["price"]
     if options.large:
         price += 4000
+    elif options.medium:
+        price += 2000
     if options.milk != "Regular":
         price += 4500
     if options.syrup != "None":
@@ -437,7 +441,9 @@ def price_line(db: sqlite3.Connection, line: LineRequest) -> OrderLine:
 
     modifiers = []
     if item["volume"]:
-        volume = item["large_volume"] if options.large else item["volume"]
+        volume = item["large_volume"] if options.large else (
+            (item["volume"] + item["large_volume"]) // 2 if options.medium else item["volume"]
+        )
         modifiers.append(f"{volume} мл")
         if item["has_milk"]:
             modifiers.extend((MILK[options.milk], FOAM[options.foam]))
@@ -509,6 +515,10 @@ def persist_order(
 ) -> tuple[GuestOrder, bool]:
     pickup_at = utc_text(payload.pickup_at)
     contents = payload.model_dump(mode="json")
+    # Keep idempotency hashes compatible with clients created before size M.
+    for line in contents["lines"]:
+        if not line["options"]["medium"]:
+            line["options"].pop("medium")
     contents["pickup_at"] = pickup_at
     contents["comment"] = payload.comment.strip()
     if complimentary:

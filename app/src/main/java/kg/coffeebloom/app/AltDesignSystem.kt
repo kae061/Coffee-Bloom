@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,19 +25,21 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
 
-internal object AltStyle {
-    val Canvas = Color(0xFFF5F3ED)
-    val Surface = Color(0xFFFFFFFF)
-    val Emerald = Color(0xFF083B32)
+internal class BloomVisuals(dark: Boolean = false) {
+    val Canvas = if(dark) Color(0xFF131D18) else Color(0xFFF5F3ED)
+    val Surface = if(dark) Color(0xFF202E26) else Color(0xFFFFFFFF)
+    val Emerald = if(dark) Color(0xFFACD993) else Color(0xFF083B32)
+    val OnEmerald = if(dark) Color(0xFF132419) else Color.White
+    val Hero = Color(0xFF083B32)
     val Sage = Color(0xFFA3BE7A)
-    val Ink = Color(0xFF182723)
-    val Muted = Color(0xFF5A6A62)
-    val Well = Color(0xFFECEEE8)
-    val Gold = Color(0xFF996612)
-    val Cream = Color(0xFFEDE5D6)
-    val Hairline = Color(0xFFD8DED5)
+    val Ink = if(dark) Color(0xFFF0F4EB) else Color(0xFF182723)
+    val Muted = if(dark) Color(0xFFBDCCBE) else Color(0xFF5A6A62)
+    val Well = if(dark) Color(0xFF2D3B31) else Color(0xFFECEEE8)
+    val Gold = if(dark) Color(0xFFE7C373) else Color(0xFF996612)
+    val Cream = if(dark) Color(0xFF344033) else Color(0xFFEDE5D6)
+    val Hairline = if(dark) Color(0xFF4A5B4B) else Color(0xFFD8DED5)
     val Radius = RoundedCornerShape(24.dp)
-    val colors = lightColorScheme(primary = Emerald, onPrimary = Surface, background = Canvas,
+    val colors = (if(dark) darkColorScheme() else lightColorScheme()).copy(primary = Emerald, onPrimary = OnEmerald, background = Canvas,
         onBackground = Ink, surface = Surface, onSurface = Ink, surfaceVariant = Well,
         onSurfaceVariant = Muted, secondary = Emerald, onSecondary = Surface,
         secondaryContainer = Sage, onSecondaryContainer = Emerald,
@@ -44,12 +47,16 @@ internal object AltStyle {
         outline = Muted, outlineVariant = Hairline)
 }
 
+internal val AltStyle = BloomVisuals()
+internal val AltDarkStyle = BloomVisuals(true)
+internal val LocalBloomStyle = staticCompositionLocalOf { AltStyle }
+
 internal fun Modifier.semanticsSelected(value: Boolean) = semantics { selected = value }
 
 internal enum class AltGlyph { Menu, Search, Bag, Home, Place, Orders, Heart, Profile, Back, Arrow, Plus, Grid, Filter, Star, Fire, Close, Check }
 
 @Composable
-internal fun AltIcon(glyph: AltGlyph, modifier: Modifier = Modifier, color: Color = AltStyle.Emerald, filled: Boolean = false) {
+internal fun AltIcon(glyph: AltGlyph, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary, filled: Boolean = false) {
     Canvas(modifier.size(24.dp)) {
         val u = size.minDimension / 24f
         fun p(x: Float, y: Float) = Offset(x * u, y * u)
@@ -86,7 +93,7 @@ internal fun AltIcon(glyph: AltGlyph, modifier: Modifier = Modifier, color: Colo
 
 @Composable
 internal fun AltIconButton(glyph: AltGlyph, label: String, modifier: Modifier = Modifier, filled: Boolean = false,
-    color: Color = AltStyle.Emerald, background: Color = Color.Transparent, onClick: () -> Unit) {
+    color: Color = MaterialTheme.colorScheme.primary, background: Color = Color.Transparent, onClick: () -> Unit) {
     Box(modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape).background(background)
         .altTap(label, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         AltIcon(glyph, color = color, filled = filled)
@@ -95,32 +102,35 @@ internal fun AltIconButton(glyph: AltGlyph, label: String, modifier: Modifier = 
 
 @Composable
 internal fun AltButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CircleShape).background(AltStyle.Emerald)
+    val style = LocalBloomStyle.current
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CircleShape).background(style.Emerald)
         .altTap(onClick = onClick).padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Medium, fontSize = 16.sp)
-        Box(Modifier.size(40.dp).background(Color.White.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) {
-            AltIcon(AltGlyph.Arrow, color = Color.White)
+        Text(text, Modifier.weight(1f), color = style.OnEmerald, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+        Box(Modifier.size(40.dp).background(style.Surface.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) {
+            AltIcon(AltGlyph.Arrow, color = style.OnEmerald)
         }
     }
 }
 
 @Composable
 internal fun AltChip(text: String, selected: Boolean = false, onClick: () -> Unit) {
+    val style = LocalBloomStyle.current
     val background by androidx.compose.animation.animateColorAsState(
-        if (selected) AltStyle.Emerald else AltStyle.Surface, label = "chip surface")
+        if (selected) style.Emerald else style.Surface, label = "chip surface")
     Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).background(background)
         .altTap(selected = selected, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment=Alignment.Center) {
-        Text(text, color=if(selected) Color.White else AltStyle.Ink, fontSize=14.sp)
+        Text(text, color=if(selected) style.OnEmerald else style.Ink, fontSize=14.sp)
     }
 }
 
 @Composable
 internal fun DesignModeSwitch(alternative: Boolean, onClick: () -> Unit) {
+    val style = LocalBloomStyle.current
     Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
-        .background(if (alternative) AltStyle.Well else RaisedColor).altTap(onClick=onClick)
+        .background(if (alternative) style.Well else RaisedColor).altTap(onClick=onClick)
         .padding(horizontal=16.dp, vertical=12.dp)) {
         Text(if(alternative) "Оформление: Bloom · сменить" else "Оформление: классическое · сменить",
-            color=if(alternative) AltStyle.Emerald else TextColor, fontSize=14.sp, fontWeight=FontWeight.Medium)
+            color=if(alternative) style.Emerald else TextColor, fontSize=14.sp, fontWeight=FontWeight.Medium)
     }
 }

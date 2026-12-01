@@ -27,11 +27,12 @@ import java.time.LocalDate
 
 @Composable
 internal fun AltAction(title: String, subtitle: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(AltStyle.Radius).background(Color.White).altTap(onClick=onClick).padding(24.dp),
+    val style = LocalBloomStyle.current
+    Row(Modifier.fillMaxWidth().clip(style.Radius).background(style.Surface).altTap(onClick=onClick).padding(24.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text(title,color=AltStyle.Ink,fontSize=20.sp,fontWeight=FontWeight.Medium)
-            if(subtitle.isNotBlank()) Text(subtitle,color=AltStyle.Muted,fontSize=14.sp)
+            Text(title,color=style.Ink,fontSize=20.sp,fontWeight=FontWeight.Medium)
+            if(subtitle.isNotBlank()) Text(subtitle,color=style.Muted,fontSize=14.sp)
         }
         AltIcon(AltGlyph.Arrow)
     }
@@ -41,12 +42,13 @@ internal fun AltAction(title: String, subtitle: String, onClick: () -> Unit) {
 internal fun AltProfileScreen(customer: Customer, phone: String?, onSignIn: () -> Unit, onEditName: (String) -> Unit,
     onOrders: () -> Unit, onTables: () -> Unit, onCard: () -> Unit, onClub: () -> Unit,
     onLocation: () -> Unit, onInfo: (ProfileSection) -> Unit, onSignOut: () -> Unit, onSwitch: () -> Unit) {
+    val style = LocalBloomStyle.current
     var editing by rememberSaveable {mutableStateOf(false)}
     var name by rememberSaveable(customer.name) {mutableStateOf(customer.name)}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         item {AltTitle("Ваш Coffee Bloom")}
         item {
-            Column(Modifier.fillMaxWidth().background(AltStyle.Emerald,AltStyle.Radius).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.fillMaxWidth().background(style.Hero,style.Radius).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 Text(customer.name.ifBlank {if(phone==null) "Кофе начинается с вас" else "Ваш кофейный ритуал"},color=Color.White,fontSize=28.sp)
                 Text(phone ?: "Войдите, чтобы заказывать и копить баллы",color=Color.White,fontSize=14.sp)
                 if(phone==null) AltChip("Войти",onClick=onSignIn) else AltChip("Изменить имя"){editing=true}
@@ -58,7 +60,7 @@ internal fun AltProfileScreen(customer: Customer, phone: String?, onSignIn: () -
         item {AltAction("Столики","Бронирование и QR стола",onTables)}
         if(phone!=null) item {AltAction("Способ оплаты",if(customer.demoCard)Payment.DemoCard.title else "При получении",onCard)}
         items(ProfileSection.entries) {section->AltAction(section.title,""){onInfo(section)}}
-        item {DesignModeSwitch(true,onSwitch)}
+        item {AltAction("Настройки", "Тема, напоминания и обновление меню", onSwitch)}
         if(phone!=null) item {TextButton(onSignOut){Text("Выйти из профиля")}}
     }
     if(editing) AlertDialog(onDismissRequest={editing=false},title={Text("Ваше имя")},
@@ -70,12 +72,13 @@ internal fun AltProfileScreen(customer: Customer, phone: String?, onSignIn: () -
 @Composable
 internal fun AltFavoritesScreen(store: BloomStore, customer: Customer, onProduct: (Product) -> Unit,
     onClub: () -> Unit, onMenu: () -> Unit) {
+    val style = LocalBloomStyle.current
     val saved=products.filter {it.id in store.favorites}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         item {AltTitle("Bloom Club")}
         item {
             AltEntrance {
-                Column(Modifier.fillMaxWidth().clip(AltStyle.Radius).background(AltStyle.Emerald)
+                Column(Modifier.fillMaxWidth().clip(style.Radius).background(style.Hero)
                     .altTap(onClick=onClub).padding(24.dp), verticalArrangement=Arrangement.spacedBy(16.dp)) {
                     Text("Каждая чашка — маленькая радость",color=Color.White,fontSize=24.sp,lineHeight=28.sp)
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(24.dp)) {
@@ -96,7 +99,7 @@ internal fun AltFavoritesScreen(store: BloomStore, customer: Customer, onProduct
         }
         item {AltTitle("Любимые вкусы")}
         if(saved.isEmpty()) item {
-            Text("Сохраните напиток сердечком — он будет ждать здесь",color=AltStyle.Muted,fontSize=16.sp)
+            Text("Сохраните напиток сердечком — он будет ждать здесь",color=style.Muted,fontSize=16.sp)
             Spacer(Modifier.height(24.dp))
             AltButton("Выбрать любимый кофе",onClick=onMenu)
         }
@@ -111,6 +114,7 @@ internal fun AltFavoritesScreen(store: BloomStore, customer: Customer, onProduct
 
 @Composable
 internal fun AltOrdersScreen(customer: Customer, signedIn: Boolean, onOrder: (Order) -> Unit, onMenu: () -> Unit, onSignIn: () -> Unit) {
+    val style = LocalBloomStyle.current
     val now by rememberClock(15_000)
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         item {AltTitle("Ваши заказы")}
@@ -120,18 +124,18 @@ internal fun AltOrdersScreen(customer: Customer, signedIn: Boolean, onOrder: (Or
         }
         items(customer.orders,key={it.id}) {order->
             AltEntrance(customer.orders.indexOf(order)%6,order.id) {
-                Column(Modifier.fillMaxWidth().clip(AltStyle.Radius).background(Color.White)
+                Column(Modifier.fillMaxWidth().clip(style.Radius).background(style.Surface)
                     .altTap(onClick={onOrder(order)}).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                        Text("#${order.number}",color=AltStyle.Emerald,fontSize=24.sp)
-                        Text(som(order.total),color=AltStyle.Ink,fontSize=20.sp)
+                        Text("#${order.number}",color=style.Emerald,fontSize=24.sp)
+                        Text(som(order.total),color=style.Ink,fontSize=20.sp)
                     }
-                    Text(when {order.completed->"Получен";order.isReady(now)->"Готов к получению";else->"Готовим · к ${shopTime(order.readyAt)}"},color=AltStyle.Muted)
+                    Text(when {order.completed->"Получен";order.isReady(now)->"Готов к получению";else->"Готовим · к ${shopTime(order.readyAt)}"},color=style.Muted)
                     LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         items(order.lines) {line->Photo(line.productId,Modifier.size(64.dp).clip(CircleShape))}
                     }
-                    Text(order.lines.joinToString {"${it.product.name} × ${it.quantity}"},color=AltStyle.Ink,fontSize=14.sp)
-                    Text("Детали, QR и повтор заказа →",color=AltStyle.Emerald,fontSize=14.sp)
+                    Text(order.lines.joinToString {"${it.product.name} × ${it.quantity}"},color=style.Ink,fontSize=14.sp)
+                    Text("Детали, QR и повтор заказа →",color=style.Emerald,fontSize=14.sp)
                 }
             }
         }
@@ -141,6 +145,7 @@ internal fun AltOrdersScreen(customer: Customer, signedIn: Boolean, onOrder: (Or
 @Composable
 internal fun AltCartScreen(customer: Customer, comment: String, onComment: (String) -> Unit, onBack: () -> Unit,
     onMenu: () -> Unit, onLocation: () -> Unit, onClear: () -> Unit, onAdjust: (String,Int) -> Unit, onCheckout: () -> Unit) {
+    val style = LocalBloomStyle.current
     Column(Modifier.fillMaxSize().imePadding()) {
         AltPageHeader("Ваша корзина",onBack)
         LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
@@ -148,14 +153,14 @@ internal fun AltCartScreen(customer: Customer, comment: String, onComment: (Stri
                 AltEmptyState("Ваша кофейная пауза", "Добавьте любимый напиток. Мы сохраним все ваши пожелания.", "Найти свой кофе", onMenu)
             }
             items(customer.cart,key={it.key}) {line->
-                Column(Modifier.fillMaxWidth().background(Color.White,AltStyle.Radius).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().background(style.Surface,style.Radius).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
-                        Photo(line.productId,Modifier.size(88.dp).clip(AltStyle.Radius))
+                        Photo(line.productId,Modifier.size(88.dp).clip(style.Radius))
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                            Text(line.product.name,color=AltStyle.Ink,fontSize=20.sp)
-                            Text(line.summary,color=AltStyle.Muted,fontSize=14.sp)
+                            Text(line.product.name,color=style.Ink,fontSize=20.sp)
+                            Text(line.summary,color=style.Muted,fontSize=14.sp)
                             AnimatedContent(line.price,label="line price") { price ->
-                                Text(som(price),color=AltStyle.Emerald,fontSize=16.sp,fontWeight=FontWeight.Medium)
+                                Text(som(price),color=style.Emerald,fontSize=16.sp,fontWeight=FontWeight.Medium)
                             }
                         }
                     }
@@ -164,7 +169,7 @@ internal fun AltCartScreen(customer: Customer, comment: String, onComment: (Stri
                         Spacer(Modifier.weight(1f))
                         TextButton({onAdjust(line.key,-1)},Modifier.semantics {contentDescription="Уменьшить количество ${line.product.name}"}){Text("−",fontSize=24.sp)}
                         AnimatedContent(line.quantity,Modifier.semantics {liveRegion=LiveRegionMode.Polite},label="quantity") { quantity ->
-                            Text("$quantity",color=AltStyle.Ink)
+                            Text("$quantity",color=style.Ink)
                         }
                         IconButton({if(line.quantity<99)onAdjust(line.key,1)},
                             Modifier.semantics {contentDescription="Увеличить количество ${line.product.name}"},
@@ -174,16 +179,16 @@ internal fun AltCartScreen(customer: Customer, comment: String, onComment: (Stri
             }
             if(customer.cart.isNotEmpty()) {
                 item {AltAction("Получение",customer.table?.let {"К столу №$it"} ?: "С собой",onLocation)}
-                item {OutlinedTextField(comment,{onComment(it.take(300))},Modifier.fillMaxWidth(),label={Text("Комментарий к заказу")},shape=AltStyle.Radius)}
+                item {OutlinedTextField(comment,{onComment(it.take(300))},Modifier.fillMaxWidth(),label={Text("Комментарий к заказу")},shape=style.Radius)}
                 item {TextButton(onClear){Text("Очистить корзину")}}
             }
         }
-        if(customer.cart.isNotEmpty()) Surface(color=AltStyle.Surface,shadowElevation=8.dp) {
+        if(customer.cart.isNotEmpty()) Surface(color=style.Surface,shadowElevation=8.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                    Text("Итого",color=AltStyle.Muted,fontSize=16.sp)
+                    Text("Итого",color=style.Muted,fontSize=16.sp)
                     AnimatedContent(customer.cart.sumOf(CartLine::price),label="cart price") { total ->
-                        Text(som(total),color=AltStyle.Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
+                        Text(som(total),color=style.Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
                     }
                 }
                 AltButton("К оформлению",onClick=onCheckout)
@@ -195,6 +200,7 @@ internal fun AltCartScreen(customer: Customer, comment: String, onComment: (Stri
 @Composable
 internal fun AltCheckoutScreen(customer: Customer, onBack: () -> Unit, onLink: () -> Unit, onLocation: () -> Unit,
     onPlace: (Long?,Payment,Boolean,Boolean) -> Unit) {
+    val style = LocalBloomStyle.current
     var pickup by rememberSaveable {mutableStateOf<Long?>(null)}
     var day by rememberSaveable {mutableStateOf("")}
     var payment by rememberSaveable {mutableStateOf(Payment.AtCafe)}
@@ -219,7 +225,7 @@ internal fun AltCheckoutScreen(customer: Customer, onBack: () -> Unit, onLink: (
                         AltChip("Сегодня",selectedDay==today){day=today.toString();pickup=null}
                         AltChip("Завтра",selectedDay!=today){day=today.plusDays(1).toString();pickup=null}
                     }
-                    if(slots.isEmpty()) Text("На сегодня время закончилось. Выберите завтра.",color=AltStyle.Muted)
+                    if(slots.isEmpty()) Text("На сегодня время закончилось. Выберите завтра.",color=style.Muted)
                     LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         items(slots){time->AltChip(shopTime(time),pickup==time){pickup=time;error=null}}
                     }
@@ -236,20 +242,20 @@ internal fun AltCheckoutScreen(customer: Customer, onBack: () -> Unit, onLink: (
             item {
                 AltTitle("Бонусы")
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("Использовать чашку (${customer.cups})",Modifier.weight(1f),color=AltStyle.Ink)
+                    Text("Использовать чашку (${customer.cups})",Modifier.weight(1f),color=style.Ink)
                     Switch(cup,{cup=it},enabled=customer.cups>0 && customer.cart.any {it.product.category==Category.Coffee})
                 }
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("Списать баллы (${customer.points})",Modifier.weight(1f),color=AltStyle.Ink)
+                    Text("Списать баллы (${customer.points})",Modifier.weight(1f),color=style.Ink)
                     Switch(points,{points=it},enabled=customer.points>0)
                 }
-                if(quote.cupDiscount>0)Text("Чашка: −${som(quote.cupDiscount)}",color=AltStyle.Muted)
-                if(quote.points>0)Text("Баллы: −${quote.points}",color=AltStyle.Muted)
-                Text("Будет начислено ${quote.earned} баллов",color=AltStyle.Muted)
+                if(quote.cupDiscount>0)Text("Чашка: −${som(quote.cupDiscount)}",color=style.Muted)
+                if(quote.points>0)Text("Баллы: −${quote.points}",color=style.Muted)
+                Text("Будет начислено ${quote.earned} баллов",color=style.Muted)
             }
-            item {Text("Демонстрационный заказ. Деньги не списываются.",color=AltStyle.Muted,fontSize=14.sp)}
+            item {Text("Демонстрационный заказ. Деньги не списываются.",color=style.Muted,fontSize=14.sp)}
         }
-        Column(Modifier.fillMaxWidth().background(AltStyle.Surface).padding(16.dp).animateContentSize(),
+        Column(Modifier.fillMaxWidth().background(style.Surface).padding(16.dp).animateContentSize(),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if(error!=null) Text(error.orEmpty(),Modifier.semantics {liveRegion=LiveRegionMode.Polite},
                 color=MaterialTheme.colorScheme.error,fontSize=14.sp)
@@ -264,11 +270,12 @@ internal fun AltCheckoutScreen(customer: Customer, onBack: () -> Unit, onLink: (
 
 @Composable
 private fun AltEmptyState(title: String, description: String, action: String, onAction: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(AltStyle.Radius).background(AltStyle.Cream).padding(24.dp),
+    val style = LocalBloomStyle.current
+    Column(Modifier.fillMaxWidth().clip(style.Radius).background(style.Cream).padding(24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
         BloomCup(productById.getValue("cappuccino"),DrinkOptions(),Modifier.fillMaxWidth().height(176.dp))
-        Text(title,color=AltStyle.Ink,fontSize=28.sp,lineHeight=32.sp,fontWeight=FontWeight.Medium)
-        Text(description,color=AltStyle.Muted,fontSize=16.sp,lineHeight=24.sp)
+        Text(title,color=style.Ink,fontSize=28.sp,lineHeight=32.sp,fontWeight=FontWeight.Medium)
+        Text(description,color=style.Muted,fontSize=16.sp,lineHeight=24.sp)
         AltButton(action,onClick=onAction)
     }
 }

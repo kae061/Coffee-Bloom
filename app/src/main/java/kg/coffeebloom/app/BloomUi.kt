@@ -126,10 +126,13 @@ internal fun CoffeeImage(name: String, modifier: Modifier, placeholder: Color, c
     val context = LocalContext.current.applicationContext
     Box(modifier) {
         key(name) {
-            val bitmap by produceState(photos.get(name)) { value = loadPhoto(context, name) }
+            var loading by remember { mutableStateOf(true) }
+            val bitmap by produceState(photos.get(name)) { value = loadPhoto(context, name); loading = false }
             val image = bitmap
             if (image == null && placeholder != Color.Transparent) {
                 Spacer(Modifier.matchParentSize().background(placeholder))
+                if(!loading) Text("Без фото",Modifier.align(Alignment.Center),
+                    color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)
             } else if (image != null) {
                 Image(image, contentDescription = null, Modifier.matchParentSize(), contentScale = contentScale)
             }

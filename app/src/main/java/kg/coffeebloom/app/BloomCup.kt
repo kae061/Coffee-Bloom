@@ -31,11 +31,12 @@ import kotlin.math.sin
 @Composable
 internal fun BloomCup(product: Product, options: DrinkOptions, modifier: Modifier = Modifier,
     interactive: Boolean = false, dark: Boolean = false) {
+    val style = LocalBloomStyle.current
     val motion = altMotionEnabled()
     val time = rememberBrewTime()
     var tilt by remember(product.id) { mutableFloatStateOf(0f) }
     val rotation by animateFloatAsState(if (motion) tilt else 0f, altSpring(), label = "cup tilt")
-    val scale by animateFloatAsState(if (options.large) 1.06f else 1f, altSpring(), label = "cup size")
+    val scale by animateFloatAsState(when(options.size) { CupSize.Small -> 1f; CupSize.Medium -> 1.03f; CupSize.Large -> 1.06f }, altSpring(), label = "cup size")
     val coffee by animateColorAsState(when {
         product.id == "matcha" -> Color(0xFF738C4C)
         !product.hasMilk -> Color(0xFF422A1E)
@@ -54,7 +55,7 @@ internal fun BloomCup(product: Product, options: DrinkOptions, modifier: Modifie
         onDragStopped = { tilt = 0f }
     ) else Modifier
     Box(modifier.then(drag).semantics {
-        contentDescription = "${product.name}, ${if (options.large) product.largeVolume else product.volume} мл"
+        contentDescription = "${product.name}, ${options.volume(product)} мл"
     }) {
         Canvas(Modifier.matchParentSize()) {
             val w = size.width
@@ -62,7 +63,7 @@ internal fun BloomCup(product: Product, options: DrinkOptions, modifier: Modifie
             // Concentric translucent ellipses give a soft contact shadow without a bitmap.
             for (i in 8 downTo 1) {
                 val spread = i * .009f
-                drawOval(if (dark) Color.Black.copy(alpha = .018f) else AltStyle.Emerald.copy(alpha = .012f),
+                drawOval(if (dark) Color.Black.copy(alpha = .018f) else style.Emerald.copy(alpha = .012f),
                     Offset(w * (.16f - spread), h * (.88f - spread * .12f)),
                     Size(w * (.67f + spread * 2), h * (.07f + spread * .24f)))
             }
@@ -75,7 +76,7 @@ internal fun BloomCup(product: Product, options: DrinkOptions, modifier: Modifie
                         cubicTo(x - w * .06f * wave, h * .12f,
                             x + w * .08f * wave, h * .05f, x + w * .03f * wave, h * .01f)
                     }
-                    drawPath(steam, (if (dark) Color.White else AltStyle.Emerald).copy(alpha = .18f),
+                    drawPath(steam, (if (dark) Color.White else style.Emerald).copy(alpha = .18f),
                         style = Stroke(w * .009f, cap = StrokeCap.Round))
                 }
             }
@@ -94,7 +95,7 @@ internal fun BloomCup(product: Product, options: DrinkOptions, modifier: Modifie
                 // Ceramic handle sits behind the body, with a darker inner wall.
                 drawOval(Brush.horizontalGradient(listOf(Color(0xFFB3B9A9), Color(0xFFF7F4E9), Color.White)),
                     Offset(w * .66f, h * .37f), Size(w * .27f, h * .32f))
-                drawOval(if (dark) AltStyle.Emerald else AltStyle.Cream,
+                drawOval(if (dark) style.Hero else style.Cream,
                     Offset(w * .72f, h * .425f), Size(w * .14f, h * .20f))
                 val body = Path().apply {
                     moveTo(w * .16f, h * .30f)
@@ -129,7 +130,7 @@ internal fun BloomCup(product: Product, options: DrinkOptions, modifier: Modifie
                     Offset(w * .145f, h * .22f), Size(w * .63f, h * .20f), style = Stroke(w * .011f))
             }
             Text("bloom.", Modifier.align(Alignment.Center).padding(top = 48.dp, end = 20.dp),
-                color = AltStyle.Emerald, fontFamily = DisplayFont, fontSize = 24.sp)
+                color = style.Hero, fontFamily = DisplayFont, fontSize = 24.sp)
         }
     }
 }

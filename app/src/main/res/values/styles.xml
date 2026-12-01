@@ -1,9 +1,9 @@
 <resources>
-    <style name="Theme.CoffeeBloom" parent="android:style/Theme.Material.NoActionBar">
+    <style name="Theme.CoffeeBloom.Base" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowBackground">#19231D</item>
         <item name="android:colorAccent">#8CCD6E</item>
     </style>
+    <style name="Theme.CoffeeBloom" parent="Theme.CoffeeBloom.Base" />
 </resources>

@@ -8,6 +8,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -51,12 +54,13 @@ internal enum class Category(val title: String) {
 internal data class Product(
     val id: String, val name: String, val description: String, val details: String,
     val category: Category, val price: Int, val volume: Int = 0,
-    val hasMilk: Boolean = false, val largeVolume: Int = volume + 100
+    val hasMilk: Boolean = false, val largeVolume: Int = volume + 100,
+    val calories: Int? = null, val available: Boolean = true
 ) {
     val isDrink get() = volume > 0
 }
 
-internal val products = listOf(
+internal val seedProducts = listOf(
     Product("cappuccino", "Капучино", "Эспрессо и молочная пена",
         "Двойной эспрессо с тёплым молоком и воздушной пеной. Молоко смягчает кофейную горчинку.",
         Category.Coffee, 220, 250, hasMilk = true),
@@ -110,7 +114,11 @@ internal val products = listOf(
         Category.Dessert, 290)
 )
 
-internal val productById = products.associateBy(Product::id)
+internal object CatalogState {
+    var items by mutableStateOf(seedProducts)
+}
+internal val products get() = CatalogState.items
+internal val productById get() = products.associateBy(Product::id)
 
 @Serializable
 internal enum class Milk(val title: String, val extra: Int) {
@@ -138,16 +146,31 @@ internal enum class UiDesignMode { Classic, EditorialAlt }
 internal data class DrinkOptions(
     val large: Boolean = false, val milk: Milk = Milk.Regular,
     val syrup: Syrup = Syrup.None, val sugar: Int = 0,
-    val beans: CoffeeBeans = CoffeeBeans.House, val foam: FoamLevel = FoamLevel.Regular
-)
+    val beans: CoffeeBeans = CoffeeBeans.House, val foam: FoamLevel = FoamLevel.Regular,
+    val medium: Boolean = false
+) {
+    val size get() = when { large -> CupSize.Large; medium -> CupSize.Medium; else -> CupSize.Small }
+    fun volume(product: Product) = when(size) {
+        CupSize.Small -> product.volume
+        CupSize.Medium -> (product.volume + product.largeVolume) / 2
+        CupSize.Large -> product.largeVolume
+    }
+}
 
 @Serializable
-internal data class CartLine(val productId: String, val options: DrinkOptions = DrinkOptions(), val quantity: Int = 1) {
+internal enum class CupSize(val title: String, val extra: Int) {
+    Small("S", 0), Medium("M", 20), Large("L", 40)
+}
+
+@Serializable
+internal data class CartLine(val productId: String, val options: DrinkOptions = DrinkOptions(), val quantity: Int = 1,
+    val basePrice: Int? = null) {
     val key get() = "$productId/" + options.large + "/" + options.milk.name + "/" + options.syrup.name + "/" + options.sugar +
-        (if (options.beans != CoffeeBeans.House || options.foam != FoamLevel.Regular) "/${options.beans.name}/${options.foam.name}" else "")
+        (if (options.beans != CoffeeBeans.House || options.foam != FoamLevel.Regular) "/${options.beans.name}/${options.foam.name}" else "") +
+        (if (options.medium && !options.large) "/M" else "")
     val product get() = productById.getValue(productId)
-    val volume get() = if (options.large) product.largeVolume else product.volume
-    val unitPrice get() = product.price + (if (options.large) 40 else 0) + options.milk.extra + options.syrup.extra
+    val volume get() = options.volume(product)
+    val unitPrice get() = (basePrice ?: product.price) + options.size.extra + options.milk.extra + options.syrup.extra
     val price get() = unitPrice * quantity
     val summary get() = if (product.isDrink) buildList {
         add("$volume мл")
@@ -159,7 +182,8 @@ internal data class CartLine(val productId: String, val options: DrinkOptions = 
     }.joinToString(" · ") else product.description
 }
 
-internal fun List<CartLine>.withLine(line: CartLine): List<CartLine> {
+internal fun List<CartLine>.withLine(selection: CartLine): List<CartLine> {
+    val line = selection.copy(basePrice = null)
     val existing = indexOfFirst { it.productId == line.productId && it.options == line.options }
     if (existing < 0) return this + line
     return mapIndexed { index, item ->
@@ -178,11 +202,13 @@ internal fun List<CartLine>.withQuantityChange(lineKey: String, delta: Int): Lis
 internal data class Order(
     val id: String, val lines: List<CartLine>, val total: Int, val readyAt: Long,
     val table: Int? = null, val completed: Boolean = false, val tip: Int = 0, val earnedPoints: Int = 0,
-    val payment: Payment = Payment.AtCafe, val demoReady: Boolean = false, val comment: String = ""
+    val payment: Payment = Payment.AtCafe, val demoReady: Boolean = false, val comment: String = "",
+    val usedBenefits: Boolean = false
 ) {
     val number get() = id.take(6).uppercase(Locale.ROOT)
     val qr get() = ORDER_PREFIX + id
     fun isReady(now: Long): Boolean = demoReady || now >= readyAt
+    fun canEdit(now: Long): Boolean = !completed && !isReady(now) && !usedBenefits && earnedPoints == total / 20 && total == lines.sumOf(CartLine::price)
 }
 
 @Serializable
@@ -264,10 +290,30 @@ internal class BloomStore(context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writes = Channel<BloomData>(Channel.CONFLATED)
+    val repository = (context.applicationContext as BloomApplication).repository
+    val settings = BloomPreferences(context)
+    private val catalogClient = PilotOrderClient(context)
+    val apiOrigin get() = catalogClient.savedOrigin
+
+    fun saveApiOrigin(input: String): Boolean {
+        val valid = catalogClient.parseOrigin(input) ?: return false
+        catalogClient.selectOrigin(valid)
+        return true
+    }
 
     var data by mutableStateOf(BloomData())
         private set
     var loaded by mutableStateOf(false)
+        private set
+    var loadError by mutableStateOf<String?>(null)
+        private set
+    var saveError by mutableStateOf<String?>(null)
+        private set
+    var syncing by mutableStateOf(false)
+        private set
+    var syncMessage by mutableStateOf<String?>(null)
+        private set
+    var lastSync by mutableStateOf(repository.lastSync)
         private set
 
     var designMode by mutableStateOf(runCatching {
@@ -289,7 +335,10 @@ internal class BloomStore(context: Context) {
 
     fun toggleFavorite(id: String) {
         favorites = if (id in favorites) favorites - id else favorites + id
-        preferences.edit().putStringSet("favorites", favorites).apply()
+        val value = id in favorites
+        scope.launch { runCatching { repository.setFavorite(id, value) }.onFailure {
+            saveError = "Не удалось сохранить избранное. Повторите попытку."
+        } }
     }
 
     val usualDrink: CartLine?
@@ -316,19 +365,53 @@ internal class BloomStore(context: Context) {
     }
 
     init {
+        reload()
         scope.launch {
-            data = withContext(Dispatchers.IO) {
-                preferences.getString("state", null)?.let { saved ->
-                    runCatching { json.decodeFromString<BloomData>(saved) }.getOrNull()
-                } ?: BloomData()
+            repository.menu.catch { loadError = "Не удалось прочитать меню из базы. Повторите открытие." }.collectLatest { rows ->
+                if (rows.isNotEmpty()) {
+                    CatalogState.items = rows.map(DrinkRecord::product)
+                    favorites = rows.filter(DrinkRecord::favorite).map { it.id }.toSet()
+                }
             }
-            loaded = true
-            UsualDrinkWidget.refresh(appContext, this@BloomStore)
         }
-        scope.launch(Dispatchers.IO) {
+        scope.launch {
             for (snapshot in writes) {
-                preferences.edit().putString("state", json.encodeToString(snapshot)).apply()
+                runCatching { repository.save(snapshot) }
+                    .onSuccess { saveError = null }
+                    .onFailure { saveError = "Не удалось записать изменения на устройство. Повторите сохранение в настройках." }
             }
+        }
+    }
+
+    fun reload() {
+        scope.launch {
+            loadError = null
+            runCatching { repository.initialize() to repository.menu.first() }.onSuccess { (state, rows) ->
+                CatalogState.items = rows.map(DrinkRecord::product)
+                favorites = rows.filter(DrinkRecord::favorite).map { it.id }.toSet()
+                data = state
+                loaded = true
+                UsualDrinkWidget.refresh(appContext, this@BloomStore)
+            }.onFailure { loadError = "Не удалось открыть локальные данные. Сохранение не удалено." }
+        }
+    }
+
+    fun retrySave() { writes.trySend(data) }
+
+    fun syncMenu() {
+        if (syncing) return
+        scope.launch {
+            syncing = true
+            syncMessage = null
+            try {
+                val count = repository.syncCatalog()
+                lastSync = repository.lastSync
+                syncMessage = "Меню обновлено · $count позиций"
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                syncMessage = if (error is IllegalStateException || error is IllegalArgumentException) error.message
+                    else "Нет связи с сервером. Сохранённое меню доступно офлайн."
+            } finally { syncing = false }
         }
     }
 
@@ -367,20 +450,37 @@ internal class BloomStore(context: Context) {
 
     fun placeOrder(pickup: Long?, payment: Payment, useCup: Boolean, usePoints: Boolean, comment: String): Order? {
         val customer = data.customer ?: return null
-        if (customer.cart.isEmpty() || (payment == Payment.DemoCard && !customer.demoCard)) return null
+        if (customer.cart.isEmpty() || customer.cart.any { !it.product.available } ||
+            (payment == Payment.DemoCard && !customer.demoCard)) return null
         val now = System.currentTimeMillis()
         val readyAt = if (customer.table != null) now + 5 * 60_000L else {
             if (pickup == null || pickup < now + 4 * 60_000L) return null
             pickup
         }
         val quote = customer.quote(useCup, usePoints)
-        val order = Order(UUID.randomUUID().toString(), customer.cart, quote.total, readyAt,
-            customer.table, earnedPoints = quote.earned, payment = payment, comment = comment.trim())
+        val order = Order(UUID.randomUUID().toString(), customer.cart.map { it.copy(basePrice = it.product.price) }, quote.total, readyAt,
+            customer.table, earnedPoints = quote.earned, payment = payment, comment = comment.trim(),
+            usedBenefits = quote.cupDiscount > 0 || quote.points > 0)
         editCustomer {
             it.copy(cart = emptyList(), orders = listOf(order) + it.orders,
                 points = it.points - quote.points, cups = it.cups - if (quote.cupDiscount > 0) 1 else 0)
         }
+        if (settings.orderReminders) BloomBackground.scheduleOrder(appContext, order)
         return order
+    }
+
+    fun updateOrder(id: String, lines: List<CartLine>, comment: String): Boolean {
+        val order = data.customer?.orders?.firstOrNull { it.id == id } ?: return false
+        if (!order.canEdit(System.currentTimeMillis()) || lines.isEmpty() || comment.length > 300 ||
+            lines.any { it.quantity !in 1..99 || !it.product.available || it.options.sugar !in 0..3 ||
+                (it.options.large && it.options.medium) || (!it.product.isDrink && it.options != DrinkOptions()) ||
+                (!it.product.hasMilk && (it.options.milk != Milk.Regular || it.options.foam != FoamLevel.Regular)) }) return false
+        val frozen = lines.map { it.copy(basePrice = it.product.price) }
+        val total = frozen.sumOf(CartLine::price)
+        editCustomer { customer -> customer.copy(orders = customer.orders.map {
+            if (it.id == id) it.copy(lines = frozen, total = total, comment = comment.trim(), earnedPoints = total / 20) else it
+        }) }
+        return true
     }
 
     fun completeOrder(id: String) {

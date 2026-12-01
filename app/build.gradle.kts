@@ -3,7 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("org.jetbrains.kotlin.kapt")
 }
+
+// Java test-worker argument files on Windows may misread non-ASCII classpaths.
+providers.gradleProperty("bloomBuildDir").orNull?.let { layout.buildDirectory.set(file(it)) }
 
 android {
     namespace = "kg.coffeebloom.app"
@@ -39,6 +43,16 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            test.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            providers.gradleProperty("bloomRobolectricSdk").orNull?.let { path ->
+                test.systemProperty("robolectric.dependency.dir", path)
+                test.systemProperty("robolectric.offline", "true")
+            }
+        }
+    }
 
     buildTypes {
         release {
@@ -55,6 +69,8 @@ kotlin {
     }
 }
 
+kapt { arguments { arg("room.schemaLocation", "$projectDir/schemas") } }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.09.00"))
     implementation("androidx.compose.foundation:foundation")
@@ -67,4 +83,14 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.16.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-messaging")
+    implementation("androidx.room:room-runtime:2.8.4")
+    implementation("androidx.room:room-ktx:2.8.4")
+    kapt("androidx.room:room-compiler:2.8.4")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

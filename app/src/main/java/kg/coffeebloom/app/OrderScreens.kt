@@ -291,7 +291,8 @@ internal fun OrdersScreen(orders: List<Order>, onOrder: (Order) -> Unit, onMenu:
 @Composable
 internal fun OrderScreen(
     order: Order, onBack: () -> Unit, onComplete: () -> Unit, onRepeat: () -> Unit,
-    hasCard: Boolean, onLinkCard: () -> Unit, onTip: (Int) -> Unit, onSimulateReady: () -> Unit
+    hasCard: Boolean, onLinkCard: () -> Unit, onTip: (Int) -> Unit, onSimulateReady: () -> Unit,
+    onEdit: () -> Unit = {}
 ) {
     val palette = MaterialTheme.colorScheme
     var tip by rememberSaveable { mutableIntStateOf(0) }
@@ -301,6 +302,9 @@ internal fun OrderScreen(
         SheetHeader("Заказ #" + order.number, onBack)
         PageList(Modifier.weight(1f)) {
             item("order-status", "status") { OrderProgress(order, now, onSimulateReady) }
+            if (order.canEdit(now)) item("edit-order") {
+                ActionRow("Изменить заказ", "Количество, размер, добавки и комментарий", onEdit)
+            }
             if (!order.completed && ready && order.table == null) {
                 item("pickup-qr", "qr") {
                     Panel {

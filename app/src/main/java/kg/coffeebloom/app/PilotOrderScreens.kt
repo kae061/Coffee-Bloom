@@ -15,6 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -58,6 +61,13 @@ internal fun PilotOrderScreen(
     val server = origin
     val activeId = record.activeId
     val attempt = record.attempt
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ -> foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(server, editing) {
         sandboxPayment = false
@@ -100,8 +110,8 @@ internal fun PilotOrderScreen(
         }
     }
 
-    LaunchedEffect(server, activeId, editing) {
-        if (server == null || editing) return@LaunchedEffect
+    LaunchedEffect(server, activeId, editing, foreground) {
+        if (server == null || editing || !foreground) return@LaunchedEffect
         if (activeId == null) {
             perform { catalog = client.catalog(server) }
         } else {

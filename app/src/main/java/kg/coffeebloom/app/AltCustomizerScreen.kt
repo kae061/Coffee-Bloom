@@ -28,13 +28,14 @@ internal fun AltCustomizerScreen(
     product: Product, cart: List<CartLine>, onBack: () -> Unit, onAdd: (CartLine) -> Unit, onCart: () -> Unit,
     usualDrink: CartLine?, onSaveUsual: (CartLine) -> Unit
 ) {
-    var large by rememberSaveable(product.id) { mutableStateOf(false) }
+    val style = LocalBloomStyle.current
+    var size by rememberSaveable(product.id) { mutableStateOf(CupSize.Small) }
     var milk by rememberSaveable(product.id) { mutableStateOf(Milk.Regular) }
     var syrup by rememberSaveable(product.id) { mutableStateOf(Syrup.None) }
     var sugar by rememberSaveable(product.id) { mutableIntStateOf(0) }
     var beans by rememberSaveable(product.id) { mutableStateOf(CoffeeBeans.House) }
     var foam by rememberSaveable(product.id) { mutableStateOf(FoamLevel.Regular) }
-    val options = DrinkOptions(large, milk, syrup, sugar, beans, foam)
+    val options = DrinkOptions(size == CupSize.Large, milk, syrup, sugar, beans, foam, size == CupSize.Medium)
     val line = CartLine(product.id, options)
     val added = cart.any { it.key == line.key }
     Column(Modifier.fillMaxSize()) {
@@ -43,26 +44,29 @@ internal fun AltCustomizerScreen(
             verticalArrangement = Arrangement.spacedBy(24.dp)) {
             item("preview") {
                 AltEntrance(identity = product.id) {
-                    Column(Modifier.fillMaxWidth().clip(AltStyle.Radius).background(AltStyle.Cream),
+                    Column(Modifier.fillMaxWidth().clip(style.Radius).background(style.Cream),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         if (product.isDrink) {
                             BloomCup(product, options, Modifier.fillMaxWidth().height(248.dp), interactive = true)
                         } else Photo(product.id, Modifier.fillMaxWidth().aspectRatio(1.3f))
                         Text(product.description, Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            color = AltStyle.Ink, fontSize = 14.sp)
+                            color = style.Ink, fontSize = 14.sp)
                         Spacer(Modifier.height(8.dp))
                     }
                 }
             }
             item("details") {
-                Text(product.details, color = AltStyle.Muted, fontSize = 16.sp, lineHeight = 24.sp)
+                Text(product.details, color = style.Muted, fontSize = 16.sp, lineHeight = 24.sp)
+                Text(product.calories?.let { "$it ккал · базовая порция" } ?: "Калорийность уточняйте у бариста",
+                    Modifier.padding(top=8.dp),color=style.Muted,fontSize=14.sp)
             }
             if (product.isDrink) {
                 item("size") {
                     BrewSection("Объём", "Выберите свою порцию") {
-                        BrewChoices(listOf(false, true), large, {
-                            "${if (it) product.largeVolume else product.volume} мл" + if (it) " · +40 сом" else ""
-                        }) { large = it }
+                        BrewChoices(CupSize.entries, size, {
+                            val volume = DrinkOptions(large = it == CupSize.Large, medium = it == CupSize.Medium).volume(product)
+                            "${it.title} · $volume мл" + if (it.extra > 0) " · +${it.extra} сом" else ""
+                        }) { size = it }
                     }
                 }
                 if (product.hasMilk) item("milk") {
@@ -91,44 +95,44 @@ internal fun AltCustomizerScreen(
                     }
                 }
                 item("usual") {
-                    Row(Modifier.fillMaxWidth().clip(AltStyle.Radius).background(AltStyle.Well)
+                    Row(Modifier.fillMaxWidth().clip(style.Radius).background(style.Well)
                         .altTap(selected = usualDrink?.key == line.key, onClick = { onSaveUsual(line) }).padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         AltIcon(AltGlyph.Heart, filled = usualDrink?.key == line.key)
                         Column(Modifier.weight(1f)) {
-                            Text("Мой обычный", color = AltStyle.Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Text("Мой обычный", color = style.Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                             Text(if (usualDrink?.key == line.key) "Сохранён · нажмите, чтобы убрать" else "Повторять этот вкус одним касанием",
-                                color = AltStyle.Muted, fontSize = 14.sp)
+                                color = style.Muted, fontSize = 14.sp)
                         }
                     }
                 }
             }
         }
-        Surface(color = AltStyle.Surface, shadowElevation = 8.dp) {
+        Surface(color = style.Surface, shadowElevation = 8.dp) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                 .animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AnimatedVisibility(added) {
                     Row(Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AltIcon(AltGlyph.Check, color = AltStyle.Emerald)
-                        Text("Добавлено в корзину", color = AltStyle.Emerald, fontSize = 14.sp)
+                        AltIcon(AltGlyph.Check, color = style.Emerald)
+                        Text("Добавлено в корзину", color = style.Emerald, fontSize = 14.sp)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (product.isDrink) "${if (large) product.largeVolume else product.volume} мл" else "Одна порция",
-                            color = AltStyle.Muted, fontSize = 12.sp)
+                        Text(if (product.isDrink) "${line.volume} мл" else "Одна порция",
+                            color = style.Muted, fontSize = 12.sp)
                         AnimatedContent(line.price, label = "drink price") { price ->
-                            Text(som(price), color = AltStyle.Ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                            Text(som(price), color = style.Ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                     Button(onClick = {
                         if (added) onCart() else onAdd(line)
-                    }, modifier = Modifier.weight(1.4f).heightIn(min = 56.dp), shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = AltStyle.Emerald)) {
-                        Text(if (added) "В корзину" else "Добавить", fontSize = 16.sp)
+                    }, enabled = product.available, modifier = Modifier.weight(1.4f).heightIn(min = 56.dp), shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = style.Emerald)) {
+                        Text(if (!product.available) "Нет в наличии" else if (added) "В корзину" else "Добавить", fontSize = 16.sp)
                         Spacer(Modifier.width(8.dp))
-                        AltIcon(if (added) AltGlyph.Arrow else AltGlyph.Plus, color = Color.White)
+                        AltIcon(if (added) AltGlyph.Arrow else AltGlyph.Plus, color = style.OnEmerald)
                     }
                 }
             }
@@ -138,10 +142,11 @@ internal fun AltCustomizerScreen(
 
 @Composable
 private fun BrewSection(title: String, subtitle: String, content: @Composable () -> Unit) {
+    val style = LocalBloomStyle.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = AltStyle.Ink, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = AltStyle.Muted, fontSize = 14.sp)
+            Text(title, color = style.Ink, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = style.Muted, fontSize = 14.sp)
         }
         content()
     }

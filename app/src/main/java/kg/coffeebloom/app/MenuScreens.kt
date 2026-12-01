@@ -175,10 +175,10 @@ private val formattedPhone = VisualTransformation { input ->
     })
 }
 
-private val featured = listOf("cappuccino", "latte", "croissant", "matcha").map(productById::getValue)
-private val catalogGroups = listOf("Хиты продаж" to featured) +
+private val featured get() = listOf("cappuccino", "latte", "croissant", "matcha").mapNotNull(productById::get).filter { it.available }
+private val catalogGroups get() = listOf("Хиты продаж" to featured) +
     Category.entries.filter { it != Category.All }.map { category ->
-        category.title to products.filter { it.category == category }
+        category.title to products.filter { it.available && it.category == category }
     }
 
 @OptIn(ExperimentalFoundationApi::class)
