@@ -1,4 +1,6 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -49,6 +51,7 @@ internal class BloomVisuals(dark: Boolean = false) {
 
 internal val AltStyle = BloomVisuals()
 internal val AltDarkStyle = BloomVisuals(true)
+internal val LocalBloomWide = staticCompositionLocalOf { 2 }
 internal val LocalBloomStyle = staticCompositionLocalOf { AltStyle }
 
 internal fun Modifier.semanticsSelected(value: Boolean) = semantics { selected = value }
@@ -128,9 +131,9 @@ internal fun AltChip(text: String, selected: Boolean = false, onClick: () -> Uni
 internal fun DesignModeSwitch(alternative: Boolean, onClick: () -> Unit) {
     val style = LocalBloomStyle.current
     Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
-        .background(if (alternative) style.Well else RaisedColor).altTap(onClick=onClick)
+        .background(if (alternative) style.Well else MaterialTheme.colorScheme.surfaceVariant).altTap(onClick=onClick)
         .padding(horizontal=16.dp, vertical=12.dp)) {
         Text(if(alternative) "Оформление: Bloom · сменить" else "Оформление: классическое · сменить",
-            color=if(alternative) style.Emerald else TextColor, fontSize=14.sp, fontWeight=FontWeight.Medium)
+            color=if(alternative) style.Emerald else MaterialTheme.colorScheme.onSurface, fontSize=14.sp, fontWeight=FontWeight.Medium)
     }
 }

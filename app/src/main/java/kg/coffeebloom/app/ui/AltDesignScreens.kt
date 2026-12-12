@@ -1,4 +1,8 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
+
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -31,8 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal enum class AltTab(val title: String, val glyph: AltGlyph) {
-    Home("Меню", AltGlyph.Home), Nearby("Рядом", AltGlyph.Place),
-    Orders("Заказы", AltGlyph.Orders), Favorites("Клуб", AltGlyph.Heart), Profile("Профиль", AltGlyph.Profile)
+    Home("Главная", AltGlyph.Home), Nearby("Рядом", AltGlyph.Place),
+    Orders("Заказы", AltGlyph.Orders), Favorites("Избранное", AltGlyph.Heart), Profile("Профиль", AltGlyph.Profile)
 }
 
 @Composable
@@ -40,8 +44,7 @@ internal fun AltBloomShell(tab: AltTab?, customer: Customer, activeOrder: Order?
     onCart: () -> Unit, onOrder: (Order) -> Unit, content: @Composable () -> Unit) {
     val style = LocalBloomStyle.current
     val now by rememberClock(15_000)
-    MaterialTheme(colorScheme = style.colors) {
-        Column(Modifier.fillMaxSize().background(style.Canvas)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Box(Modifier.weight(1f)) { content() }
             if (tab != null) {
                 AnimatedVisibility(customer.cart.isNotEmpty() || activeOrder != null,
@@ -87,7 +90,6 @@ internal fun AltBloomShell(tab: AltTab?, customer: Customer, activeOrder: Order?
                     }
                 }
             }
-        }
     }
 }
 
@@ -114,14 +116,16 @@ internal fun AltPageHeader(title: String, onBack: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun AltHomeScreen(store: BloomStore, customer: Customer, onProduct: (Product) -> Unit,
+internal fun AltHomeScreen(store: BloomViewModel, customer: Customer, onProduct: (Product) -> Unit,
     onSearch: () -> Unit, onLocation: () -> Unit, onProfile: () -> Unit, onCart: () -> Unit, onPickup: () -> Unit,
     onOrderUsual: () -> Unit) {
+    val ui by store.state.collectAsStateWithLifecycle()
     val style = LocalBloomStyle.current
     var category by rememberSaveable { mutableStateOf(Category.All) }
     val catalog = products
+    val columns = LocalBloomWide.current
     val selected = remember(category,catalog) { catalog.filter { it.available && (category == Category.All || it.category == category) } }
-    val featured = productById.getValue("cappuccino")
+    val featured = productById["cappuccino"]?.takeIf(Product::available) ?: products.first { it.available }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp),
         contentPadding = PaddingValues(bottom = 24.dp)) {
         item("header") {
@@ -169,17 +173,17 @@ internal fun AltHomeScreen(store: BloomStore, customer: Customer, onProduct: (Pr
                             TextButton(onClick = { onProduct(featured) },
                                 colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
                                 contentPadding = PaddingValues(0.dp)) {
-                                Text("Мой капучино", fontSize = 14.sp)
+                                Text(featured.name, fontSize = 14.sp)
                                 Spacer(Modifier.width(8.dp))
                                 AltIcon(AltGlyph.Arrow, color = Color.White)
                             }
                         }
-                        BloomCup(featured, DrinkOptions(), Modifier.weight(1f).height(192.dp), dark = true)
+                        Photo(featured.id, Modifier.weight(1f).height(192.dp).clip(style.Radius))
                     }
                 }
             }
         }
-        store.usualDrink?.let { drink ->
+        ui.usualDrink?.let { drink ->
             item("usual-drink") {
                 AltEntrance(1) {
                     UsualDrinkCard(drink, onOrderUsual, Modifier.padding(horizontal = 20.dp), alternative = true)
@@ -193,10 +197,11 @@ internal fun AltHomeScreen(store: BloomStore, customer: Customer, onProduct: (Pr
             Column(Modifier.padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Text("Меню доступно офлайн",Modifier.weight(1f),color=style.Muted,fontSize=12.sp)
-                    TextButton(store::syncMenu,enabled=!store.syncing) {Text(if(store.syncing) "Обновляем…" else "Обновить")}
+                    TextButton(store::syncMenu,enabled=!ui.syncing) {Text(if(ui.syncing) "Обновляем…" else "Обновить")}
                 }
-                store.syncMessage?.let {Text(it,color=style.Muted,fontSize=12.sp)}
-                store.saveError?.let {Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp)}
+                ui.syncMessage?.let {Text(it,color=style.Muted,fontSize=12.sp)}
+                if (ui.syncFailed) TextButton(store::syncMenu) { Text("Повторить") }
+                ui.saveError?.let {Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp)}
             }
         }
         stickyHeader("categories") {
@@ -217,15 +222,15 @@ internal fun AltHomeScreen(store: BloomStore, customer: Customer, onProduct: (Pr
             Text("В этой категории пока нет доступных позиций. Выберите другую категорию или обновите меню.",
                 Modifier.padding(horizontal=20.dp),color=style.Muted,fontSize=16.sp)
         }
-        items(selected.chunked(2), key = { "catalog-${it.first().id}" }) { row ->
+        items(selected.chunked(columns), key = { "catalog-${it.first().id}" }) { row ->
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { product ->
                     AltEntrance(selected.indexOf(product) % 4, category to product.id, Modifier.weight(1f)) {
-                        AltProductCard(product, product.id in store.favorites,
+                        AltProductCard(product, product.id in ui.favorites,
                             { store.toggleFavorite(product.id) }, { onProduct(product) })
                     }
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         item("footer") {

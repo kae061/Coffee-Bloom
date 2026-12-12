@@ -1,4 +1,6 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

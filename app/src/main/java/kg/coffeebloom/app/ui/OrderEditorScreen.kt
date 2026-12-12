@@ -1,4 +1,6 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn

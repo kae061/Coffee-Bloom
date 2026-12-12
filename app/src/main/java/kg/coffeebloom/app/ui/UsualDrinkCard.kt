@@ -1,4 +1,7 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
+import androidx.compose.material3.MaterialTheme
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,12 +26,12 @@ internal fun UsualDrinkCard(
     alternative: Boolean = false
 ) {
     val style = LocalBloomStyle.current
-    val titleColor = if (alternative) style.Ink else TextColor
-    val secondaryColor = if (alternative) style.Muted else MutedText
-    val priceColor = if (alternative) style.Emerald else Accent
+    val titleColor = if (alternative) style.Ink else MaterialTheme.colorScheme.onSurface
+    val secondaryColor = if (alternative) style.Muted else MaterialTheme.colorScheme.onSurfaceVariant
+    val priceColor = if (alternative) style.Emerald else MaterialTheme.colorScheme.primary
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .background(if (alternative) style.Surface else PanelColor)
+            .background(if (alternative) style.Surface else MaterialTheme.colorScheme.surface)
             .clickable(onClickLabel = "В корзину", role = Role.Button, onClick = onOrder)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

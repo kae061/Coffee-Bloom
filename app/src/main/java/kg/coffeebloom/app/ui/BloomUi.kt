@@ -1,6 +1,12 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
 
 import android.content.Context
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.ColorPainter
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.util.LruCache
@@ -53,41 +59,29 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal val BackgroundColor = Color(0xFF19231D)
-internal val PanelColor = Color(0xFF222E28)
-internal val RaisedColor = Color(0xFF27332F)
-internal val TextColor = Color(0xFFF8FCF7)
-internal val MutedText = Color(0xFFBCD0C3)
-internal val Line = Color(0xFF41534A)
-internal val Accent = Color(0xFF8CCD6E)
-internal val BannerYellow = Color(0xFFFFC84E)
-internal val ProductGreen = Color(0xFF85BF73)
-internal val CardPink = Color(0xFFEBB0AB)
-internal val CardOlive = Color(0xFFCCD08D)
-internal val CardBlue = Color(0xFF9EB8E8)
 internal val DisplayFont = FontFamily(Typeface.create("sans-serif-condensed", Typeface.BOLD))
 
 internal val bloomColors = darkColorScheme(
-    primary = Accent,
-    onPrimary = BackgroundColor,
-    primaryContainer = Accent,
-    onPrimaryContainer = BackgroundColor,
-    secondary = BannerYellow,
-    onSecondary = BackgroundColor,
-    secondaryContainer = RaisedColor,
-    onSecondaryContainer = TextColor,
-    tertiary = CardBlue,
-    onTertiary = BackgroundColor,
-    background = BackgroundColor,
-    onBackground = TextColor,
-    surface = PanelColor,
-    onSurface = TextColor,
-    surfaceVariant = RaisedColor,
-    onSurfaceVariant = MutedText,
-    surfaceContainer = PanelColor,
-    surfaceContainerHigh = RaisedColor,
+    primary = Color(0xFF8CCD6E),
+    onPrimary = Color(0xFF19231D),
+    primaryContainer = Color(0xFF8CCD6E),
+    onPrimaryContainer = Color(0xFF19231D),
+    secondary = Color(0xFFFFC84E),
+    onSecondary = Color(0xFF19231D),
+    secondaryContainer = Color(0xFF27332F),
+    onSecondaryContainer = Color(0xFFF8FCF7),
+    tertiary = Color(0xFF9EB8E8),
+    onTertiary = Color(0xFF19231D),
+    background = Color(0xFF19231D),
+    onBackground = Color(0xFFF8FCF7),
+    surface = Color(0xFF222E28),
+    onSurface = Color(0xFFF8FCF7),
+    surfaceVariant = Color(0xFF27332F),
+    onSurfaceVariant = Color(0xFFBCD0C3),
+    surfaceContainer = Color(0xFF222E28),
+    surfaceContainerHigh = Color(0xFF27332F),
     outline = Color(0xFF778E80),
-    outlineVariant = Line
+    outlineVariant = Color(0xFF41534A)
 )
 
 private val photos = object : LruCache<String, ImageBitmap>(36 * 1024 * 1024) {
@@ -118,7 +112,22 @@ internal suspend fun preloadCatalogPhotos(context: Context) {
 @Composable
 internal fun Photo(name: String, modifier: Modifier = Modifier) {
     val palette = MaterialTheme.colorScheme
-    CoffeeImage("$name.jpg", modifier, placeholder = palette.surfaceVariant, contentScale = ContentScale.Crop)
+    val remote = productById[name]?.imageUrl
+    if (remote == null) {
+        CoffeeImage("$name.jpg", modifier, placeholder = palette.surfaceVariant, contentScale = ContentScale.Crop)
+    } else {
+        val context = LocalContext.current
+        val local by produceState(photos.get("$name.jpg"), name) { value = loadPhoto(context, "$name.jpg") }
+        val fallback = local?.let { BitmapPainter(it) } ?: ColorPainter(palette.surfaceVariant)
+        AsyncImage(
+            ImageRequest.Builder(context).data(remote).crossfade(true).build(),
+            contentDescription = null,
+            modifier = modifier,
+            placeholder = fallback,
+            error = fallback,
+            contentScale = ContentScale.Crop
+        )
+    }
 }
 
 @Composable

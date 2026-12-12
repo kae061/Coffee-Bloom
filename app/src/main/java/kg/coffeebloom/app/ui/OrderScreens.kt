@@ -1,4 +1,6 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -83,7 +85,7 @@ internal fun CartScreen(
     Column(Modifier.bloomSheet().imePadding()) {
         SheetHeader("Корзина", onClose) {
             if (cart.isNotEmpty()) {
-                IconButton({ removeKey = "" }, colors = IconButtonDefaults.iconButtonColors(containerColor = PanelColor)) {
+                IconButton({ removeKey = "" }, colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Icon(Icons.Filled.Delete, "Очистить корзину")
                 }
             }
@@ -104,7 +106,7 @@ internal fun CartScreen(
                 }
                 item("cart-title", "heading") {
                     Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Заказ", Modifier.weight(1f), color = TextColor, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Text("Заказ", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                         Quiet(itemCount)
                     }
                 }
@@ -113,11 +115,11 @@ internal fun CartScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Photo(line.productId, Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)))
                             Column(Modifier.weight(1f)) {
-                                Text(line.product.name, color = TextColor, fontSize = 16.sp)
+                                Text(line.product.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp)
                                 Quiet(line.summary)
                                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(som(line.price), Modifier.weight(1f), color = TextColor, fontWeight = FontWeight.Bold)
-                                    Box(Modifier.background(RaisedColor, CircleShape)) {
+                                    Text(som(line.price), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                                    Box(Modifier.background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)) {
                                         Quantity(line.quantity, {
                                             if (it == 0) removeKey = line.key else onAdjust(line.key, it - line.quantity)
                                         }, removable = true)
@@ -131,7 +133,7 @@ internal fun CartScreen(
                     TextField(comment, { onComment(it.take(200)) }, Modifier.fillMaxWidth().heightIn(min = 104.dp),
                         placeholder = { Text("Комментарий к заказу") }, shape = RoundedCornerShape(20.dp),
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = PanelColor, unfocusedContainerColor = PanelColor,
+                            focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
                         ))
                 }
@@ -278,7 +280,7 @@ internal fun OrdersScreen(orders: List<Order>, onOrder: (Order) -> Unit, onMenu:
             items(orders, key = Order::id, contentType = { "order-card" }) { order ->
                 Panel(Modifier.clickable { onOrder(order) }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("#" + order.number, Modifier.weight(1f), color = TextColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("#" + order.number, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         StatusBadge(order.status(now))
                     }
                     LabelValue(shopDateTime(order.readyAt), som(order.total))

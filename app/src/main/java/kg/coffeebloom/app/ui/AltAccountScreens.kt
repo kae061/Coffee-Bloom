@@ -1,4 +1,8 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
+
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -70,10 +74,11 @@ internal fun AltProfileScreen(customer: Customer, phone: String?, onSignIn: () -
 }
 
 @Composable
-internal fun AltFavoritesScreen(store: BloomStore, customer: Customer, onProduct: (Product) -> Unit,
+internal fun AltFavoritesScreen(store: BloomViewModel, customer: Customer, onProduct: (Product) -> Unit,
     onClub: () -> Unit, onMenu: () -> Unit) {
     val style = LocalBloomStyle.current
-    val saved=products.filter {it.id in store.favorites}
+    val ui by store.state.collectAsStateWithLifecycle()
+    val saved=products.filter {it.id in ui.favorites}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         item {AltTitle("Bloom Club")}
         item {
@@ -273,7 +278,7 @@ private fun AltEmptyState(title: String, description: String, action: String, on
     val style = LocalBloomStyle.current
     Column(Modifier.fillMaxWidth().clip(style.Radius).background(style.Cream).padding(24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        BloomCup(productById.getValue("cappuccino"),DrinkOptions(),Modifier.fillMaxWidth().height(176.dp))
+        Photo("cappuccino", Modifier.fillMaxWidth().height(176.dp).clip(style.Radius))
         Text(title,color=style.Ink,fontSize=28.sp,lineHeight=32.sp,fontWeight=FontWeight.Medium)
         Text(description,color=style.Muted,fontSize=16.sp,lineHeight=24.sp)
         AltButton(action,onClick=onAction)

@@ -1,4 +1,9 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
+import kg.coffeebloom.app.R
+
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -64,24 +69,25 @@ internal fun ProfileScreen(
     var showLanguage by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp)) {
-            Text("Профиль", Modifier.align(Alignment.Center), color = TextColor, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            IconButton(onBack, Modifier.align(Alignment.CenterEnd), colors = IconButtonDefaults.iconButtonColors(containerColor = PanelColor)) {
+            Text("Профиль", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurface, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            IconButton(onBack, Modifier.align(Alignment.CenterEnd), colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Icon(Icons.Filled.Close, "Закрыть профиль")
             }
         }
         PageList {
             item("account", "account") {
                 Box {
-                    Canvas(Modifier.matchParentSize().clip(RoundedCornerShape(24.dp)).background(RaisedColor)) {
-                        drawCircle(BannerYellow, 34.dp.toPx(), Offset(size.width, size.height * .16f))
-                        drawCircle(BannerYellow.copy(alpha = .75f), 21.dp.toPx(), Offset(0f, size.height * .74f))
+                    val decoration = MaterialTheme.colorScheme.secondary
+                    Canvas(Modifier.matchParentSize().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        drawCircle(decoration, 34.dp.toPx(), Offset(size.width, size.height * .16f))
+                        drawCircle(decoration.copy(alpha = .75f), 21.dp.toPx(), Offset(0f, size.height * .74f))
                     }
                     Column(Modifier.fillMaxWidth().heightIn(min = 240.dp).padding(horizontal = 16.dp, vertical = 32.dp),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (phone == null) "Войдите или зарегистрируйтесь" else customer.name.ifBlank { "Coffee Bloom" },
-                            color = TextColor, fontSize = 22.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        Text(phone ?: "Чтобы оформлять заказы и копить баллы", color = MutedText, textAlign = TextAlign.Center)
+                            color = MaterialTheme.colorScheme.onSurface, fontSize = 22.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        Text(phone ?: "Чтобы оформлять заказы и копить баллы", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(24.dp))
                         if (phone == null) PrimaryButton("Войти", Modifier.fillMaxWidth().height(56.dp), onClick = onSignIn)
                         else PrimaryButton("Изменить имя", Modifier.fillMaxWidth().height(56.dp)) { name = customer.name; editing = true }
@@ -89,7 +95,7 @@ internal fun ProfileScreen(
                 }
             }
             item("profile-actions", "links") {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(PanelColor).padding(horizontal = 16.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp)) {
                     ProfileLink("Адрес кофейни", Icons.Filled.Place, onLocation)
                     ProfileLink(ProfileSection.Loyalty.title, Icons.Filled.Favorite, { onInfo(ProfileSection.Loyalty) })
                     ProfileLink(ProfileSection.Promo.title, Icons.Filled.Star, { onInfo(ProfileSection.Promo) })
@@ -101,7 +107,7 @@ internal fun ProfileScreen(
             }
             if (phone != null) {
                 item("customer-actions", "links") {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(PanelColor).padding(horizontal = 16.dp)) {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp)) {
                         ProfileLink("Мои заказы", Icons.AutoMirrored.Filled.List, onOrders)
                         ProfileLink("Столики", Icons.Filled.Place, onTables)
                         ProfileLink(if (customer.demoCard) Payment.DemoCard.title else "Способ оплаты", Icons.Filled.Settings, onCard)
@@ -115,7 +121,7 @@ internal fun ProfileScreen(
         BloomBottomSheet(onDismiss = { showLanguage = false }) { close ->
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                 Text("Выберите язык", Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp),
-                    color = TextColor, fontWeight = FontWeight.Bold)
+                    color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 ProfileLink("Русский", Icons.Filled.Settings, close, last = true)
             }
         }
@@ -135,11 +141,11 @@ internal fun ProfileScreen(
 private fun ProfileLink(label: String, icon: ImageVector, onClick: () -> Unit, last: Boolean = false) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(20.dp), tint = Accent)
-        Text(label, Modifier.weight(1f).padding(horizontal = 12.dp), color = TextColor, fontSize = 16.sp)
-        Text("›", Modifier.padding(end = 4.dp), color = MutedText, fontSize = 24.sp)
+        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(label, Modifier.weight(1f).padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp)
+        Text("›", Modifier.padding(end = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 24.sp)
     }
-    if (!last) HorizontalDivider(color = Line)
+    if (!last) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
@@ -271,7 +277,7 @@ internal fun LocationScreen(table: Int?, onBack: () -> Unit, onPickup: () -> Uni
 
 @Composable
 internal fun TablesScreen(
-    store: BloomStore, currentTable: Int?, onBack: () -> Unit, onScan: () -> Unit,
+    store: BloomViewModel, currentTable: Int?, onBack: () -> Unit, onScan: () -> Unit,
     onClearTable: () -> Unit, notice: (String) -> Unit, onSignIn: () -> Unit, signedIn: Boolean
 ) {
     var pickup by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -279,7 +285,8 @@ internal fun TablesScreen(
     var sample by rememberSaveable { mutableStateOf(false) }
     var bookingMode by rememberSaveable { mutableStateOf(false) }
     val now by rememberClock(30_000)
-    val data = store.data
+    val ui by store.state.collectAsStateWithLifecycle()
+    val data = ui.data
     val start = pickup ?: now
     val own = data.bookings.filter { it.owner == data.phone && it.endsAt > now }.sortedBy(Booking::startsAt)
     Column(Modifier.bloomSheet()) {
@@ -447,12 +454,13 @@ private fun readQr(bitmap: Bitmap): String? = runCatching {
 }.getOrNull()
 
 @Composable
-internal fun ClubScreen(store: BloomStore, customer: Customer, onBack: () -> Unit, onCard: () -> Unit, notice: (String) -> Unit) {
+internal fun ClubScreen(store: BloomViewModel, customer: Customer, onBack: () -> Unit, onCard: () -> Unit, notice: (String) -> Unit) {
     var recipient by rememberSaveable { mutableStateOf("") }
     var recipientError by rememberSaveable { mutableStateOf<String?>(null) }
     var code by rememberSaveable { mutableStateOf("") }
     var confirmation by rememberSaveable { mutableStateOf<String?>(null) }
-    val data = store.data
+    val ui by store.state.collectAsStateWithLifecycle()
+    val data = ui.data
     val sent = data.gifts.filter { it.sender == data.phone }
     val context = LocalContext.current
     Column(Modifier.bloomSheet().imePadding()) {

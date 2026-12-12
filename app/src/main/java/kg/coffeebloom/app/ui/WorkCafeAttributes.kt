@@ -1,4 +1,6 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyRow
@@ -7,20 +9,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URI
 import java.time.Instant
 
 private enum class WorkCafeOption(val key: String, val label: String) {
@@ -63,32 +53,12 @@ internal data class WorkCafeData(
 )
 
 @Composable
-internal fun rememberWorkCafeAttributes(): WorkCafeData {
-    val context = LocalContext.current.applicationContext
-    val client = (context as BloomApplication).pilotOrders
-    val origin = client.savedOrigin
-    var data by remember(origin) {
-        mutableStateOf(WorkCafeData(if (origin == null) WorkCafeStatus.NoServer else WorkCafeStatus.Loading))
-    }
-    LaunchedEffect(origin) {
-        if (origin == null) return@LaunchedEffect
-        data = try {
-            WorkCafeData(WorkCafeStatus.Ready, readWorkCafeAttributes(client, origin))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            WorkCafeData(WorkCafeStatus.Unavailable)
-        }
-    }
-    return data
-}
-
-@Composable
 internal fun WorkCafeFilterControls(
     data: WorkCafeData,
     cafeIds: Set<String>,
     mask: Int,
-    onChange: (Int) -> Unit
+    onChange: (Int) -> Unit,
+    onRetry: () -> Unit
 ) {
     val known = remember(data, cafeIds) { data.byId.filterKeys { it in cafeIds }.values }
     if (known.isNotEmpty()) {
@@ -109,6 +79,7 @@ internal fun WorkCafeFilterControls(
             else "Фильтры учитывают только подтверждённые условия."
         }
     }
+    if (data.status == WorkCafeStatus.Unavailable) androidx.compose.material3.TextButton(onRetry) { Text("Повторить") }
     Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 }
 
@@ -130,43 +101,3 @@ internal fun cafeHoursSource(snapshot: String): String {
     val date = snapshot.substringBefore(' ')
     return if (date.isBlank()) "Часы работы из каталога OpenStreetMap." else "Часы работы из каталога OpenStreetMap от $date."
 }
-
-private suspend fun readWorkCafeAttributes(client: PilotOrderClient, origin: String): Map<String, WorkCafeAttributes> =
-    withContext(Dispatchers.IO) {
-        require(client.parseOrigin(origin) == origin)
-        val url = URI("$origin/v1/venue-attributes").toURL()
-        val connection = url.openConnection() as HttpURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.connectTimeout = 5_000
-            connection.readTimeout = 5_000
-            connection.setRequestProperty("Accept", "application/json")
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("Cafe attributes unavailable")
-            val payload = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                val text = StringBuilder()
-                val buffer = CharArray(4096)
-                while (true) {
-                    val count = reader.read(buffer)
-                    if (count < 0) break
-                    if (text.length + count > 250_000) throw IOException("Cafe attributes exceed catalog limit")
-                    text.append(buffer, 0, count)
-                }
-                text.toString()
-            }
-            val records = JSONObject(payload).getJSONArray("items")
-            buildMap {
-                for (index in 0 until records.length()) {
-                    val item = records.optJSONObject(index) ?: continue
-                    val id = item.opt("id") as? String ?: continue
-                    val verifiedAt = runCatching { Instant.parse(item.getString("verified_at")) }.getOrNull() ?: continue
-                    val attributes = WorkCafeAttributes(
-                        item.opt("wifi") as? Boolean, item.opt("outlets") as? Boolean, item.opt("quiet") as? Boolean, verifiedAt
-                    )
-                    put(id, attributes)
-                }
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }

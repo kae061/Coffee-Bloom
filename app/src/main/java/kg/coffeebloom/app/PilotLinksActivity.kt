@@ -1,5 +1,7 @@
 package kg.coffeebloom.app
 
+import kg.coffeebloom.app.ui.*
+
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.WebResourceRequest
@@ -28,7 +30,7 @@ class PilotLinksActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme(colorScheme = bloomColors) {
-                Surface(Modifier.fillMaxSize(), color = BackgroundColor) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                         SheetHeader(if (uri.path == "/group") "Общий заказ" else "Подарок", ::finish)
                         AndroidView(

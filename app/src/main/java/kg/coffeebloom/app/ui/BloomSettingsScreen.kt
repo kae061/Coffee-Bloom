@@ -1,5 +1,10 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
 
+import kg.coffeebloom.app.*
+
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+import kg.coffeebloom.app.data.BloomTheme
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -21,20 +26,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun BloomSettingsScreen(store: BloomStore, onBack: () -> Unit) {
+internal fun BloomSettingsScreen(store: BloomViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
-    val settings = store.settings
-    var origin by rememberSaveable { mutableStateOf(store.apiOrigin.orEmpty()) }
+    val ui by store.state.collectAsStateWithLifecycle()
+    val settings = ui.settings
+    var origin by rememberSaveable { mutableStateOf(ui.apiOrigin.orEmpty()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPermission by rememberSaveable { mutableStateOf<String?>(null) }
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
-    fun configure() = BloomBackground.configure(context, settings)
     fun enableReminder(kind: String) {
-        if (kind == "morning") settings.setMorning(true) else {
-            settings.setOrders(true)
-            store.data.customer?.orders?.filter { !it.completed }?.forEach { BloomBackground.scheduleOrder(context, it) }
-        }
-        configure()
+        if (kind == "morning") store.setMorning(true) else store.setOrders(true)
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val kind = pendingPermission
@@ -44,8 +45,7 @@ internal fun BloomSettingsScreen(store: BloomStore, onBack: () -> Unit) {
     }
     fun reminder(kind: String, value: Boolean) {
         if (!value) {
-            if (kind == "morning") settings.setMorning(false) else settings.setOrders(false)
-            configure()
+            if (kind == "morning") store.setMorning(false) else store.setOrders(false)
         } else if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             pendingPermission = kind
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -59,7 +59,7 @@ internal fun BloomSettingsScreen(store: BloomStore, onBack: () -> Unit) {
                     SectionTitle("Оформление")
                     BloomTheme.entries.forEach { theme ->
                         Row(Modifier.fillMaxWidth().heightIn(min=56.dp)
-                            .selectable(settings.theme == theme,role=Role.RadioButton,onClick={settings.chooseTheme(theme)}),
+                            .selectable(settings.theme == theme,role=Role.RadioButton,onClick={store.chooseTheme(theme)}),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             RadioButton(settings.theme == theme, onClick = null)
                             Text(theme.title,Modifier.padding(start=12.dp))
@@ -89,21 +89,21 @@ internal fun BloomSettingsScreen(store: BloomStore, onBack: () -> Unit) {
                         supportingText = { Text(error ?: "Для USB-пилота: http://127.0.0.1:8000") })
                     Button(onClick = {
                         if (!store.saveApiOrigin(origin)) error = "Укажите HTTPS-адрес сервера без пути. Локальный HTTP доступен в debug."
-                        else { origin = store.apiOrigin.orEmpty(); store.syncMenu() }
-                    }, enabled = !store.syncing) {
-                        Text(if (store.syncing) "Обновляем меню…" else "Сохранить адрес и обновить")
+                        else { store.syncMenu() }
+                    }, enabled = !ui.syncing) {
+                        Text(if (ui.syncing) "Обновляем меню…" else "Сохранить адрес и обновить")
                     }
-                    store.syncMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-                    val lastSync = store.lastSync
+                    ui.syncMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                    val lastSync = ui.lastSync
                     Quiet(if (lastSync == 0L) "Пока используется сохранённое меню" else "Обновлено: ${shopDateTime(lastSync)}")
                     SettingSwitch("Обновлять меню по Wi-Fi", settings.backgroundSync) {
-                        if (it && store.apiOrigin == null) error = "Сначала сохраните адрес API"
-                        else { settings.setSync(it); configure() }
+                        if (it && ui.apiOrigin == null) error = "Сначала сохраните адрес API"
+                        else store.setSync(it)
                     }
                     Quiet("Примерно раз в 6 часов в сети без тарификации. Выключение отменяет фоновую задачу.")
                 }
             }
-            store.saveError?.let { message -> item {
+            ui.saveError?.let { message -> item {
                 Panel {
                     Text(message, color = MaterialTheme.colorScheme.error)
                     Button(store::retrySave) { Text("Повторить сохранение") }

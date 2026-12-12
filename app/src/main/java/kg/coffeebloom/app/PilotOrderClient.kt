@@ -1,6 +1,8 @@
 package kg.coffeebloom.app
 
 import android.content.Context
+import kg.coffeebloom.app.data.BloomApiFactory
+import kg.coffeebloom.app.data.validateMenu
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.security.NetworkSecurityPolicy
@@ -72,7 +74,7 @@ internal data class PilotRecord(val activeId: String? = null, val attempt: Pilot
 
 internal class PilotOrderError(val status: Int, val detail: String = "") : IOException()
 
-internal class PilotOrderClient(context: Context) {
+internal class PilotOrderClient(context: Context, private val factory: BloomApiFactory = BloomApiFactory()) {
     private val prefs = context.getSharedPreferences("coffee_bloom_pilot", Context.MODE_PRIVATE)
     private val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     private val submitLock = Mutex()
@@ -114,17 +116,12 @@ internal class PilotOrderClient(context: Context) {
     }
 
     suspend fun catalog(origin: String): PilotCatalog = withContext(Dispatchers.IO) {
-        val menuJson = request(origin, "/v1/menu")
-        require(menuJson.getString("currency") == "KGS")
-        val menu = menuJson.getJSONArray("items").objects().associate { item ->
-            item.getString("id") to PilotMenuItem(
-                item.getString("name"), item.getInt("price"), item.getBoolean("available"),
-                item.getInt("volume"), item.getBoolean("has_milk"), item.getBoolean("allows_beans")
-            )
+        require(parseOrigin(origin) == origin)
+        val menu = validateMenu(factory.catalog(origin).fetch()).associate { item ->
+            item.id to PilotMenuItem(item.title, item.price * 100, item.available,
+                item.volume, item.hasMilk, item.allowsBeans)
         }
-        val slots = request(origin, "/v1/slots").getJSONArray("slots").objects().map {
-            PilotSlot(it.getString("pickup_at"), it.getInt("remaining"))
-        }
+        val slots = factory.catalog(origin).slots().slots.map { PilotSlot(it.pickupAt, it.remaining) }
         PilotCatalog(menu, slots)
     }
 

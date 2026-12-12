@@ -1,4 +1,8 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
+
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -19,15 +23,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -> Unit,
+internal fun AltSearchScreen(store: BloomViewModel, customer: Customer, onBack: () -> Unit,
     onProduct: (Product) -> Unit, onMap: () -> Unit, onPickup: () -> Unit) {
+    val ui by store.state.collectAsStateWithLifecycle()
     val style = LocalBloomStyle.current
     var query by rememberSaveable { mutableStateOf("") }
-    var appliedQuery by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(query) {
-        if(query.isNotBlank()) kotlinx.coroutines.delay(350)
-        appliedQuery = query.trim()
-    }
+    val (appliedQuery, serverMatches) = rememberCatalogSearch(store, query)
     var hot by rememberSaveable { mutableStateOf(false) }
     var withoutMilk by rememberSaveable { mutableStateOf(false) }
     var pickup by rememberSaveable { mutableStateOf(false) }
@@ -37,9 +38,9 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
     var preferences by rememberSaveable(stateSaver = MenuPreferences.saver) { mutableStateOf(MenuPreferences()) }
     val keyboard = LocalSoftwareKeyboardController.current
     val catalog = products
-    val results=remember(appliedQuery,catalog,hot,withoutMilk,sort,preferences) {
+    val results=remember(appliedQuery,serverMatches,catalog,hot,withoutMilk,sort,preferences) {
         val matching=catalog.filter {
-            it.available && (appliedQuery.isBlank() || "${it.name} ${it.description} ${it.category.title}".contains(appliedQuery,true)) &&
+            it.available && (appliedQuery.isBlank() || (serverMatches?.contains(it.id) ?: "${it.name} ${it.description} ${it.category.title}".contains(appliedQuery,true))) &&
                 (!hot || it.category==Category.Coffee) && (!withoutMilk || (it.isDrink && !it.hasMilk)) && preferences.matches(it)
         }
         when(sort) { 1->matching.sortedBy { it.price }; 2->matching.sortedByDescending { it.price }; 3->matching.sortedBy { it.name }; else->matching }
@@ -70,9 +71,9 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
         }
         item {
             AltTitle("История", "Очистить", store::clearSearchHistory)
-            if(store.searchHistory.isEmpty()) Text("Здесь появятся ваши запросы",color=style.Muted,fontSize=14.sp)
+            if(ui.settings.searchHistory.isEmpty()) Text("Здесь появятся ваши запросы",color=style.Muted,fontSize=14.sp)
             else LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                items(store.searchHistory) { term -> AltChip(term) {query=term} }
+                items(ui.settings.searchHistory) { term -> AltChip(term) {query=term} }
             }
         }
         item {
@@ -119,14 +120,14 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
             Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
                 row.forEach { product ->
                     AltEntrance(results.indexOf(product)%6,appliedQuery to product.id,Modifier.weight(1f)) {
-                        AltProductCard(product,product.id in store.favorites,{store.toggleFavorite(product.id)},{open(product)})
+                        AltProductCard(product,product.id in ui.favorites,{store.toggleFavorite(product.id)},{open(product)})
                     }
                 }
                 if(row.size==1) Spacer(Modifier.weight(1f))
             }
         } else items(results,key={"list-${it.id}"}) { product ->
             AltEntrance(results.indexOf(product)%6,appliedQuery to product.id) {
-                AltProductCard(product,product.id in store.favorites,{store.toggleFavorite(product.id)},{open(product)},true)
+                AltProductCard(product,product.id in ui.favorites,{store.toggleFavorite(product.id)},{open(product)},true)
             }
         }
         item { AltTitle("Попробуйте") }
@@ -139,7 +140,7 @@ internal fun AltSearchScreen(store: BloomStore, customer: Customer, onBack: () -
         val previous=customer.orders.flatMap {it.lines}.distinctBy {it.productId}.take(4)
         if(previous.isEmpty()) item { Text("После первого заказа здесь появятся ваши напитки",color=style.Muted,fontSize=14.sp) }
         else items(previous,key={"previous-${it.productId}"}) { line ->
-            AltProductCard(line.product,line.productId in store.favorites,{store.toggleFavorite(line.productId)},{open(line.product)},true)
+            AltProductCard(line.product,line.productId in ui.favorites,{store.toggleFavorite(line.productId)},{open(line.product)},true)
         }
     }
 }

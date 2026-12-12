@@ -31,14 +31,15 @@ class DatabaseMigrationTest {
             old.version = 1
         }
         val database = Room.databaseBuilder(context, BloomDatabase::class.java, name)
-            .addMigrations(BloomDatabase.migration1to2).build()
+            .addMigrations(BloomDatabase.migration1to2, BloomDatabase.migration2to3).build()
         try {
             val drink = database.dao().menu().single()
             assertEquals("latte", drink.id)
             assertEquals(255, drink.price)
             assertTrue(drink.favorite)
             assertNull(drink.calories)
-            assertEquals(2, database.openHelper.readableDatabase.version)
+            assertNull(drink.imageUrl)
+            assertEquals(3, database.openHelper.readableDatabase.version)
         } finally { database.close(); context.deleteDatabase(name) }
     }
 }

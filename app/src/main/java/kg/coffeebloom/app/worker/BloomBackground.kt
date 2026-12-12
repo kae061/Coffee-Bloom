@@ -1,4 +1,14 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.worker
+
+import kg.coffeebloom.app.*
+import kg.coffeebloom.app.R
+import kg.coffeebloom.app.data.BloomPreferences
+import kg.coffeebloom.app.data.BloomSettings
+import kg.coffeebloom.app.data.BloomRepository
+import androidx.hilt.work.HiltWorker
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import kotlinx.coroutines.flow.first
 
 import android.Manifest
 import android.app.Notification
@@ -15,7 +25,7 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 internal object BloomBackground {
-    fun configure(context: Context, settings: BloomPreferences) {
+    fun configure(context: Context, settings: BloomSettings) {
         val work = WorkManager.getInstance(context)
         if (settings.backgroundSync) {
             work.enqueueUniquePeriodicWork("bloom-catalog", ExistingPeriodicWorkPolicy.KEEP,
@@ -53,10 +63,15 @@ internal object BloomBackground {
     }
 }
 
-class BloomSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+@HiltWorker
+internal class BloomSyncWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val preferences: BloomPreferences,
+    private val repository: BloomRepository
+) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!BloomPreferences(applicationContext).backgroundSync) return Result.success()
-        val repository = (applicationContext as BloomApplication).repository
+        if (!preferences.settings.first().backgroundSync) return Result.success()
         return try {
             repository.initialize()
             repository.syncCatalog()
@@ -66,9 +81,14 @@ class BloomSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
     }
 }
 
-class BloomMorningWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+@HiltWorker
+internal class BloomMorningWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val preferences: BloomPreferences
+) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (BloomPreferences(applicationContext).morningReminder) {
+        if (preferences.settings.first().morningReminder) {
             val hour = Instant.now().atZone(shopZone).hour
             if (hour in 8..11) BloomBackground.notify(applicationContext, 1001, "Время для маленькой паузы", "Ваш любимый кофе ждёт в Coffee Bloom.")
         }
@@ -76,12 +96,18 @@ class BloomMorningWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 }
 
-class BloomReadyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+@HiltWorker
+internal class BloomReadyWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val preferences: BloomPreferences,
+    private val repository: BloomRepository
+) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!BloomPreferences(applicationContext).orderReminders) return Result.success()
+        if (!preferences.settings.first().orderReminders) return Result.success()
         val id = inputData.getString("order_id") ?: return Result.failure()
         return try {
-            val data = (applicationContext as BloomApplication).repository.initialize()
+            val data = repository.initialize()
             val order = data.customer?.orders?.firstOrNull { it.id == id }
             if (order != null && !order.completed && order.isReady(System.currentTimeMillis())) {
                 BloomBackground.notify(applicationContext, id.hashCode(), "Время вашего заказа", "Демо-заказ #${order.number}: время получения наступило.")

@@ -1,5 +1,7 @@
 package kg.coffeebloom.app
 
+import kg.coffeebloom.app.ui.Quiet
+import kg.coffeebloom.app.ui.SectionTitle
 import android.Manifest
 import android.app.Activity
 import android.app.Notification

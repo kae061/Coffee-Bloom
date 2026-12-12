@@ -1,4 +1,6 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
 
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -76,7 +78,7 @@ private suspend fun loadDirectory(context: Context): CafeDirectory? = withContex
 }
 
 @Composable
-internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
+internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit, workData: WorkCafeData, onRetry: () -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val list = rememberLazyListState()
@@ -92,7 +94,6 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
     }
     val data = directory
     val now by rememberClock(15_000L)
-    val workData = rememberWorkCafeAttributes()
     val statuses = remember(data, now) {
         data?.cafes.orEmpty().associate { it.id to (it.openingHours?.statusAt(now) ?: CafeHoursStatus.Unknown) }
     }
@@ -126,30 +127,30 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
         if (data == null) {
             SheetHeader("Кофейни Бишкека", onBack)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (loaded) Text("Каталог кофеен недоступен", color = MutedText)
+                if (loaded) Text("Каталог кофеен недоступен", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else CircularProgressIndicator(Modifier.size(28.dp))
             }
         } else {
             Box(Modifier.weight(1.5f).fillMaxWidth()) {
                 CafeBasemap(data, selected, visibleIds, { focus.clearFocus(); selectedId = it }, Modifier.matchParentSize())
-                Surface(Modifier.align(Alignment.TopCenter).padding(top = 8.dp), color = BackgroundColor, shape = CircleShape) {
+                Surface(Modifier.align(Alignment.TopCenter).padding(top = 8.dp), color = MaterialTheme.colorScheme.background, shape = CircleShape) {
                     SheetHeader("Кофейни Бишкека", onBack)
                 }
             }
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(PanelColor)) {
-                Box(Modifier.align(Alignment.Center).padding(vertical = 8.dp).size(32.dp, 4.dp).background(MutedText, CircleShape))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(MaterialTheme.colorScheme.surface)) {
+                Box(Modifier.align(Alignment.Center).padding(vertical = 8.dp).size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (selected != null) {
                     item("selected", "selected-cafe") {
-                        Card(colors = CardDefaults.cardColors(containerColor = PanelColor)) {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                Text(selected.name, color = TextColor, fontWeight = FontWeight.Bold)
-                                if (selected.address.isNotBlank()) Text(selected.address, color = MutedText)
-                                Text(statuses.getValue(selected.id).label, color = MutedText)
-                                if (selected.hours.isNotBlank()) Text("Часы из каталога · ${selected.hours}", color = MutedText)
-                                Text(workData.byId[selected.id]?.describe() ?: "Условия для работы неизвестны", color = MutedText)
+                                Text(selected.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                                if (selected.address.isNotBlank()) Text(selected.address, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(statuses.getValue(selected.id).label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (selected.hours.isNotBlank()) Text("Часы из каталога · ${selected.hours}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(workData.byId[selected.id]?.describe() ?: "Условия для работы неизвестны", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 TextButton({
                                     val route = Uri.parse("https://www.google.com/maps/dir/").buildUpon()
                                         .appendQueryParameter("api", "1")
@@ -167,11 +168,11 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
                             label = { Text("Название или адрес") }, singleLine = true, shape = RoundedCornerShape(16.dp))
                         FilterChip(openOnly, { openOnly = !openOnly; focus.clearFocus() },
                             label = { Text("Открыто сейчас") })
-                        WorkCafeFilterControls(workData, statuses.keys, workMask) {
+                        WorkCafeFilterControls(workData, statuses.keys, workMask, {
                             workMask = it
                             focus.clearFocus()
-                        }
-                        Text(cafeHoursSource(data.snapshot), color = MutedText, style = MaterialTheme.typography.bodySmall)
+                        }, onRetry)
+                        Text(cafeHoursSource(data.snapshot), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (matches.isEmpty()) item("empty", "message") {
@@ -179,7 +180,7 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
                         workFiltersActive -> "По этим условиям кофейни не найдены"
                         openOnly -> "По запросу нет кофеен, открытых по расписанию"
                         else -> "Ничего не найдено"
-                    }, color = MutedText)
+                    }, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (openOnly || workFiltersActive) {
                         TextButton({
                             openOnly = false
@@ -193,9 +194,9 @@ internal fun CafeMapScreen(onBack: () -> Unit, notice: (String) -> Unit) {
                         selectedId = cafe.id
                     }
                         .padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(cafe.name, color = if (cafe.id == selectedId) Accent else TextColor)
-                        if (cafe.address.isNotBlank()) Text(cafe.address, color = MutedText, style = MaterialTheme.typography.bodySmall)
-                        Text(statuses.getValue(cafe.id).label, color = MutedText, style = MaterialTheme.typography.bodySmall)
+                        Text(cafe.name, color = if (cafe.id == selectedId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        if (cafe.address.isNotBlank()) Text(cafe.address, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Text(statuses.getValue(cafe.id).label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -280,10 +281,10 @@ private fun CafeBasemap(directory: CafeDirectory, selected: Cafe?, visibleIds: S
     Box(modifier) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
         if (!styleReady) {
-            Surface(Modifier.fillMaxSize(), color = PanelColor) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     if (showError) {
-                        Text("Карта недоступна", color = MutedText)
+                        Text("Карта недоступна", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton({
                             showError = false
                             attempts++

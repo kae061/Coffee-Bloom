@@ -1,4 +1,6 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -70,7 +72,7 @@ private fun BloomStory(
     val movePage by rememberUpdatedState<(Int) -> Unit>({ delta ->
         index = (index + delta).coerceIn(0, pages.lastIndex)
     })
-    Box(Modifier.fillMaxSize().background(BackgroundColor).pointerInput(Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
         var distance = 0f
         detectHorizontalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
             if (distance > 56.dp.toPx()) movePage(-1)
@@ -86,12 +88,12 @@ private fun BloomStory(
             scaleY = scaleX
         })
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-            BackgroundColor.copy(alpha = .45f), BackgroundColor.copy(alpha = .28f), BackgroundColor, BackgroundColor
+            MaterialTheme.colorScheme.background.copy(alpha = .45f), MaterialTheme.colorScheme.background.copy(alpha = .28f), MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background
         ))))
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pages.indices.forEach { position ->
-                    Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Line)) {
+                    Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant)) {
                         Box(Modifier.fillMaxSize().graphicsLayer {
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
                             scaleX = when {
@@ -99,7 +101,7 @@ private fun BloomStory(
                                 position == index -> progress.value
                                 else -> 0f
                             }
-                        }.background(TextColor, CircleShape))
+                        }.background(MaterialTheme.colorScheme.onSurface, CircleShape))
                     }
                 }
             }
@@ -108,7 +110,7 @@ private fun BloomStory(
                     IconButton({ movePage(-1) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Предыдущая сторис") }
                 }
                 Spacer(Modifier.weight(1f))
-                if (steps != null) TextButton(onClose) { Text("Пропустить", color = TextColor) }
+                if (steps != null) TextButton(onClose) { Text("Пропустить", color = MaterialTheme.colorScheme.onSurface) }
                 else IconButton(onClose) { Icon(Icons.Filled.Close, "Закрыть сторис") }
             }
             Spacer(Modifier.weight(1f))
@@ -118,8 +120,8 @@ private fun BloomStory(
             }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (last && steps != null) WelcomeCupProgress(steps)
                 val title = if (last && steps != null && steps != 1) "Твой прогресс к первой чашке" else page.title
-                Text(title, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, color = TextColor)
-                Text(page.body, fontSize = 16.sp, lineHeight = 22.sp, color = MutedText)
+                Text(title, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(page.body, fontSize = 16.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(24.dp))
             PrimaryButton(if (last) finishLabel else "Далее", Modifier.fillMaxWidth().height(56.dp)) {

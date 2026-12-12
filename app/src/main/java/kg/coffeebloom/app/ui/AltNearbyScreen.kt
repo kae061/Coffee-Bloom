@@ -1,4 +1,6 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -41,7 +43,7 @@ private data class AltCafe(val id: String, val name: String, val address: String
 private data class AltCafeDirectory(val geoJson: String, val cafes: List<AltCafe>, val snapshot: String)
 
 @Composable
-internal fun AltNearbyScreen(onBack: () -> Unit, notice: (String) -> Unit) {
+internal fun AltNearbyScreen(onBack: () -> Unit, notice: (String) -> Unit, workData: WorkCafeData, onRetry: () -> Unit) {
     val style = LocalBloomStyle.current
     val context=LocalContext.current
     val focus = LocalFocusManager.current
@@ -71,7 +73,6 @@ internal fun AltNearbyScreen(onBack: () -> Unit, notice: (String) -> Unit) {
     val data = directory
     val cafes = data?.cafes.orEmpty()
     val now by rememberClock(15_000L)
-    val workData = rememberWorkCafeAttributes()
     val statuses = remember(cafes, now) {
         cafes.associate { it.id to (it.openingHours?.statusAt(now) ?: CafeHoursStatus.Unknown) }
     }
@@ -105,10 +106,10 @@ internal fun AltNearbyScreen(onBack: () -> Unit, notice: (String) -> Unit) {
                             openOnly = !openOnly
                             focus.clearFocus()
                         }
-                        WorkCafeFilterControls(workData, statuses.keys, workMask) {
+                        WorkCafeFilterControls(workData, statuses.keys, workMask, {
                             workMask = it
                             focus.clearFocus()
-                        }
+                        }, onRetry)
                         Text(cafeHoursSource(data.snapshot), color = style.Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }

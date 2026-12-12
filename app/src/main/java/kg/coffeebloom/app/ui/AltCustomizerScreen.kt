@@ -1,4 +1,6 @@
-package kg.coffeebloom.app
+package kg.coffeebloom.app.ui
+
+import kg.coffeebloom.app.*
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -46,9 +48,7 @@ internal fun AltCustomizerScreen(
                 AltEntrance(identity = product.id) {
                     Column(Modifier.fillMaxWidth().clip(style.Radius).background(style.Cream),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (product.isDrink) {
-                            BloomCup(product, options, Modifier.fillMaxWidth().height(248.dp), interactive = true)
-                        } else Photo(product.id, Modifier.fillMaxWidth().aspectRatio(1.3f))
+                        Photo(product.id, Modifier.fillMaxWidth().aspectRatio(1.3f))
                         Text(product.description, Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                             color = style.Ink, fontSize = 14.sp)
                         Spacer(Modifier.height(8.dp))
