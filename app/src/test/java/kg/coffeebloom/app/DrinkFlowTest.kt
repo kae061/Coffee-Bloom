@@ -1,9 +1,18 @@
 package kg.coffeebloom.app
 
+import kg.coffeebloom.app.ui.*
+
+import androidx.activity.ComponentActivity
+import android.content.ComponentName
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
+import org.robolectric.Shadows.shadowOf
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -14,7 +23,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = BloomApplication::class)
 class DrinkFlowTest {
-    @get:Rule val compose = createComposeRule()
+    private val compose = createComposeRule()
+
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() {
+                // The release manifest does not include Compose's debug host activity.
+                val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+                shadowOf(context.packageManager).addActivityIfNotPresent(ComponentName(context, ComponentActivity::class.java))
+                base.evaluate()
+            }
+        }
+    }).around(compose)
 
     @Test fun selectedSizeIsPassedToTheCartWithItsPrice() {
         var selected: CartLine? = null
@@ -62,5 +82,17 @@ class DrinkFlowTest {
             }
         }
         compose.onNodeWithText("Нет в наличии").assertIsNotEnabled()
+    }
+
+    @Test fun emptyCartOffersReturnToMenu() {
+        var returned = false
+        compose.setContent {
+            MaterialTheme {
+                CartScreen(Customer(), "", {}, {}, { returned = true }, {}, {}, {}, { _, _ -> }, {})
+            }
+        }
+        compose.onNodeWithText("Корзина пуста").assertIsDisplayed()
+        compose.onNodeWithText("Открыть меню").performClick()
+        compose.runOnIdle { assertTrue(returned) }
     }
 }
