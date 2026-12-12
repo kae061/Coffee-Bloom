@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 import qrcode
 from qrcode.image.svg import SvgPathFillImage
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Query, APIRouter, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS menu (
     large_volume INTEGER NOT NULL,
     has_milk INTEGER NOT NULL,
     allows_beans INTEGER NOT NULL,
-    available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1))
+    available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1)),
+    image_url TEXT
 );
 CREATE TABLE IF NOT EXISTS guest_sessions (
     token_hash TEXT PRIMARY KEY,
@@ -173,6 +174,7 @@ class MenuItem(BaseModel):
     large_volume: int
     has_milk: bool
     allows_beans: bool
+    image_url: str | None = None
 
 
 class MenuResponse(BaseModel):
@@ -275,6 +277,9 @@ async def lifespan(app: FastAPI):
         db.execute("PRAGMA journal_mode = WAL")
         db.executescript(SCHEMA)
         with write(db):
+            menu_columns = {row["name"] for row in db.execute("PRAGMA table_info(menu)")}
+            if "image_url" not in menu_columns:
+                db.execute("ALTER TABLE menu ADD COLUMN image_url TEXT")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(orders)")}
             if "payment" not in columns:
                 db.execute("ALTER TABLE orders ADD COLUMN payment TEXT NOT NULL DEFAULT 'at_counter'")
@@ -472,9 +477,13 @@ def customer_page() -> FileResponse:
 
 
 @app.get("/v1/menu")
-def get_menu(db: Db) -> MenuResponse:
+def get_menu(db: Db, q: str | None = Query(default=None, max_length=80)) -> MenuResponse:
+    term = (q or "").strip().casefold()
     rows = db.execute("SELECT * FROM menu ORDER BY rowid")
-    return MenuResponse(items=[MenuItem(**dict(row)) for row in rows])
+    return MenuResponse(items=[
+        MenuItem(**dict(row)) for row in rows
+        if not term or term in row["name"].casefold()
+    ])
 
 
 @app.get("/v1/slots")
